@@ -4,7 +4,7 @@
  */
 
 window.ReciteMask = (() => {
-  const PUNCT_REGEX = /([‧。，、；：？！「」『』（）\n]+)/;
+  const PUNCT_REGEX = /([‧。，、；：？！「」『』（）─\n]+)/;
 
   function escapeHtml(str) {
     return String(str)

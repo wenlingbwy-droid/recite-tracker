@@ -1,19 +1,23 @@
 /**
- * 廣論恆星・經典背誦打卡 — 主互動控制器
+ * 廣論恆星・經典背誦打卡 — 主互動控制器（支援雙書目並行：廣論聽聞軌理 ＋ 入菩薩行論）
  */
 
 (() => {
   const Store = window.ReciteStore;
   const Mask = window.ReciteMask;
   const Data = window.ReciteData;
+  const DataRXL = window.ReciteDataRXL;
 
   // UI 狀態
   let currentTab = 'tab-today';
-  let currentScheduleId = null;
-  let todayScheduleId = null;
+  let currentBook = Store.getSettings().activeBook || 'gl'; // 'gl' | 'rxl'
+  const currentScheduleByBook = { gl: null, rxl: null };
+  const todayScheduleByBook = { gl: null, rxl: null };
+
   let currentScope = 'day';    // 'day' | 'week' | 'section'
   let currentMask = 'full';    // 'full' | 'first' | 'blind'
-  let currentFilter = 'all';
+  const filterByBook = { gl: 'all', rxl: 'all' };
+  let randomDrillRanges = null;
   let noteSaveTimer = null;
 
   // 月曆狀態
@@ -97,12 +101,21 @@
     } catch (_) {}
   }
 
+  function getCurrentScheduleId() {
+    return currentScheduleByBook[currentBook];
+  }
+
+  function setCurrentScheduleId(id) {
+    currentScheduleByBook[currentBook] = id;
+  }
+
   /**
-   * 依今天日期自動定位最合適的進度項目
+   * 依今天日期自動定位某書目最合適的進度項目
    */
-  function findTodayScheduleId() {
+  function findTodayScheduleIdForBook(bookId) {
     const todayStr = Store.getLocalDateStr();
-    const list = Store.getAllSchedules();
+    const list = Store.getSchedulesByBook(bookId);
+    if (list.length === 0) return null;
 
     // 1. 精準日期或區間命中
     const exact = list.find((s) => {
@@ -112,17 +125,31 @@
     });
     if (exact) return exact.id;
 
-    // 2. 若今天在排程之前，回傳第一筆；若在之後，找最近的一筆
+    // 2. 找下一個即將到來的進度，或最後一筆
     const upcoming = list.find((s) => s.target_date >= todayStr);
     if (upcoming) return upcoming.id;
     return list[list.length - 1]?.id || null;
   }
 
   /**
-   * 組合某個進度在目前範圍（今日 / 本週串背 / 本段累計）要顯示的段落清單
+   * 隨機抽取入行論連續 5 頌
    */
-  function resolvePassagesForScope(sched, scope) {
-    const all = Store.getAllSchedules();
+  function drawRandomRxlFive() {
+    const pool = [
+      { ch: 1, max: 36 },
+      { ch: 2, max: 65 },
+      { ch: 3, max: 33 }
+    ];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const start = Math.floor(Math.random() * (pick.max - 4)) + 1;
+    return [{ ch: pick.ch, from: start, to: start + 4 }];
+  }
+
+  /**
+   * 組合《廣論》或自訂項目在目前範圍要顯示的段落清單
+   */
+  function resolveProsePassages(sched, scope) {
+    const all = Store.getSchedulesByBook('gl');
     const byId = new Map(all.map((s) => [s.id, s]));
 
     if (scope === 'week') {
@@ -149,7 +176,6 @@
       }
     }
 
-    // scope === 'day' 或週末/階段五串背任務
     if (Array.isArray(sched.review_ids) && sched.review_ids.length > 0) {
       const items = sched.review_ids.map((id) => byId.get(id)).filter(Boolean);
       return {
@@ -177,6 +203,99 @@
     };
   }
 
+  /**
+   * 組合《入菩薩行論》在目前範圍（今日 / 本週串背 / 本區塊或全品）要顯示的頌文清單
+   */
+  function resolveRxlStanzas(sched, scope) {
+    if (!DataRXL) return { summary: '', hint: '', stanzas: [] };
+
+    if (sched.isRandomDrill && scope === 'day') {
+      const ranges = randomDrillRanges || sched.stanza_ranges;
+      const stanzas = DataRXL.getStanzasByRanges(ranges);
+      const r = ranges[0];
+      return {
+        summary: sched.summary,
+        hint: `目前抽題：第 ${r.ch} 品 第 ${r.from}～${r.to} 頌（共 ${stanzas.length} 頌）`,
+        stanzas
+      };
+    }
+
+    if (scope === 'week') {
+      const allRxl = Store.getSchedulesByBook('rxl');
+      const weekItems = allRxl.filter(
+        (s) => s.week_key === sched.week_key && s.type !== '週末總檢' && !s.isRandomDrill && s.target_date <= (sched.end_date || sched.target_date)
+      );
+      if (weekItems.length > 1) {
+        const seen = new Set();
+        const stanzas = [];
+        weekItems.forEach((item) => {
+          DataRXL.getStanzasByRanges(item.stanza_ranges).forEach((st) => {
+            const key = `${st.ch}-${st.num}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              stanzas.push(st);
+            }
+          });
+        });
+        return {
+          summary: sched.summary,
+          hint: `本週串背：共 ${stanzas.length} 頌`,
+          stanzas
+        };
+      }
+    }
+
+    if (scope === 'section') {
+      // 對應整個區塊（A/B/C/D）或所屬全品
+      const blockMap = {
+        '區塊 A': DataRXL.BLOCKS.A.ranges,
+        '區塊 B': DataRXL.BLOCKS.B.ranges,
+        '區塊 C': DataRXL.BLOCKS.C.ranges,
+        '區塊 D': DataRXL.BLOCKS.D.ranges
+      };
+      const ranges = blockMap[sched.section] || sched.stanza_ranges;
+      const stanzas = DataRXL.getStanzasByRanges(ranges);
+      return {
+        summary: sched.summary,
+        hint: `${sched.section} 全段：共 ${stanzas.length} 頌`,
+        stanzas
+      };
+    }
+
+    const stanzas = DataRXL.getStanzasByRanges(sched.stanza_ranges);
+    return {
+      summary: sched.summary,
+      hint: `本段共 ${stanzas.length} 頌`,
+      stanzas
+    };
+  }
+
+  /**
+   * 渲染頌文 HTML（依品目分組、帶頌號，完整支援三段記憶遮罩）
+   */
+  function renderStanzasHtml(stanzas, maskMode) {
+    if (!stanzas || stanzas.length === 0) return '';
+    let html = '';
+    let lastCh = null;
+    const multipleChapters = new Set(stanzas.map((s) => s.ch)).size > 1;
+
+    stanzas.forEach((st) => {
+      if (st.ch !== lastCh) {
+        if (multipleChapters || st.num === 1) {
+          html += `<div class="stanza-chapter-head">${Mask.escapeHtml(DataRXL.CHAPTER_NAMES[st.ch] || `第 ${st.ch} 品`)}</div>`;
+        }
+        lastCh = st.ch;
+      }
+      html += `
+        <div class="stanza-row">
+          <span class="stanza-num">${st.num}</span>
+          <span class="stanza-text">${Mask.renderPassage(st.text, maskMode)}</span>
+        </div>
+      `;
+    });
+    return html;
+  }
+
   // ==================== Theme & Font ====================
   function applyThemeAndFont() {
     const settings = Store.getSettings();
@@ -187,20 +306,60 @@
     document.documentElement.style.setProperty('--scripture-size', `${settings.fontSize || 22}px`);
   }
 
+  // ==================== Book Switcher Badges ====================
+  function updateBookSwitcherUI() {
+    document.querySelectorAll('.book-switcher .book-pill').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.book === currentBook);
+    });
+
+    // 今日分頁書目小標
+    ['gl', 'rxl'].forEach((bk) => {
+      const tid = todayScheduleByBook[bk];
+      const sched = tid ? Store.getScheduleById(tid) : null;
+      const el = $(`pill-meta-${bk}`);
+      if (!el || !sched) return;
+      const p = Store.getProgress(sched.id);
+      const tgt = Store.getTargetReps(sched);
+      el.textContent = p.is_done
+        ? `✓ 今日已過關（${p.total_reps} 遍）`
+        : `${sched.date_label}・${p.total_reps}/${tgt} 遍`;
+    });
+  }
+
+  function switchBook(bookId) {
+    if (bookId !== 'gl' && bookId !== 'rxl') return;
+    currentBook = bookId;
+    currentScope = 'day';
+    randomDrillRanges = null;
+    Store.updateSettings({ activeBook: bookId });
+    if (!currentScheduleByBook[bookId]) {
+      currentScheduleByBook[bookId] = todayScheduleByBook[bookId];
+    }
+    updateBookSwitcherUI();
+    if (currentTab === 'tab-today') renderTodayView();
+    if (currentTab === 'tab-schedule') renderScheduleView();
+  }
+
   // ==================== Render TAB 1: 今日背誦 ====================
   function renderTodayView() {
-    const list = Store.getAllSchedules();
-    const idx = list.findIndex((s) => s.id === currentScheduleId);
+    const list = Store.getSchedulesByBook(currentBook);
+    const curId = getCurrentScheduleId();
+    const idx = list.findIndex((s) => s.id === curId);
     const sched = list[idx] || list[0];
     if (!sched) return;
-    currentScheduleId = sched.id;
+    setCurrentScheduleId(sched.id);
 
     const prog = Store.getProgress(sched.id);
     const targetReps = Store.getTargetReps(sched);
     const stats = Store.getOverallStats();
+    const isRxl = sched.bookId === 'rxl';
 
-    // 頂部倒數
-    $('header-countdown').textContent = `距 5/31 會考倒數 ${stats.daysLeft} 天`;
+    updateBookSwitcherUI();
+
+    // 頂部倒數依目前書目顯示
+    $('header-countdown').textContent = isRxl
+      ? `入行論・距 6/30 驗收倒數 ${stats.rxlDaysLeft} 天`
+      : `聽聞軌理・距 5/31 會考倒數 ${stats.daysLeft} 天`;
 
     // 日期列
     $('today-date-label').textContent = sched.date_label;
@@ -209,10 +368,14 @@
     $('today-char-count').textContent = `${sched.char_count} 字`;
     $('btn-prev-day').disabled = idx <= 0;
     $('btn-next-day').disabled = idx >= list.length - 1;
-    $('btn-back-today').classList.toggle('hidden', sched.id === todayScheduleId);
+    $('btn-back-today').classList.toggle('hidden', sched.id === todayScheduleByBook[currentBook]);
 
-    // 範圍切換按鈕狀態
-    document.querySelectorAll('#scope-control .seg-btn').forEach((btn) => {
+    // 範圍切換按鈕文字與狀態
+    const scopeBtns = document.querySelectorAll('#scope-control .seg-btn');
+    scopeBtns.forEach((btn) => {
+      if (btn.dataset.scope === 'section') {
+        btn.textContent = isRxl ? '本區全段' : '本段累計';
+      }
       btn.classList.toggle('active', btn.dataset.scope === currentScope);
     });
 
@@ -240,14 +403,43 @@
       btn.classList.toggle('active', btn.dataset.mask === currentMask);
     });
 
+    // 隨機抽題按鈕（入行論隨機抽背任務專用）
+    $('random-drill-bar').classList.toggle('hidden', !(isRxl && sched.isRandomDrill && currentScope === 'day'));
+
     // 原文渲染
-    const resolved = resolvePassagesForScope(sched, currentScope);
     const hintEl = $('scripture-mask-hint');
     const bodyEl = $('scripture-body');
     const blindBar = $('blind-peek-bar');
-
     const hintPieces = [];
-    if (resolved.hint) hintPieces.push(resolved.hint);
+    let html = '';
+
+    if (isRxl) {
+      const resolved = resolveRxlStanzas(sched, currentScope);
+      if (resolved.hint) hintPieces.push(resolved.hint);
+      if (resolved.summary) {
+        html += `<div class="scripture-summary-box">${Mask.escapeHtml(resolved.summary)}</div>`;
+      }
+      html += `<div class="stanza-list">${renderStanzasHtml(resolved.stanzas, currentMask)}</div>`;
+    } else {
+      const resolved = resolveProsePassages(sched, currentScope);
+      if (resolved.hint) hintPieces.push(resolved.hint);
+      if (resolved.summary) {
+        html += `<div class="scripture-summary-box">${Mask.escapeHtml(resolved.summary)}</div>`;
+      }
+      if (resolved.items.length === 1) {
+        const text = resolved.items[0].content || resolved.items[0].summary || '';
+        html += `<div>${Mask.renderPassage(text, currentMask)}</div>`;
+      } else {
+        html += resolved.items
+          .map((item) => {
+            const isCur = item.id === sched.id;
+            const dateTag = `<span class="stitch-date-tag${isCur ? ' is-current' : ''}">${Mask.escapeHtml(item.date_label)}</span>`;
+            return `<div class="stitch-block">${dateTag}${Mask.renderPassage(item.content || '', currentMask)}</div>`;
+          })
+          .join('');
+      }
+    }
+
     if (currentMask === 'first') hintPieces.push('點擊灰底色塊可逐句偷看');
     if (currentMask === 'blind') hintPieces.push('全盲背模式：長按卡片或下方按鈕偷看');
 
@@ -256,24 +448,6 @@
       hintEl.classList.remove('hidden');
     } else {
       hintEl.classList.add('hidden');
-    }
-
-    let html = '';
-    if (resolved.summary) {
-      html += `<div class="scripture-summary-box">${Mask.escapeHtml(resolved.summary)}</div>`;
-    }
-
-    if (resolved.items.length === 1) {
-      const text = resolved.items[0].content || resolved.items[0].summary || '';
-      html += `<div>${Mask.renderPassage(text, currentMask)}</div>`;
-    } else {
-      html += resolved.items
-        .map((item) => {
-          const isCur = item.id === sched.id;
-          const dateTag = `<span class="stitch-date-tag${isCur ? ' is-current' : ''}">${Mask.escapeHtml(item.date_label)}</span>`;
-          return `<div class="stitch-block">${dateTag}${Mask.renderPassage(item.content || '', currentMask)}</div>`;
-        })
-        .join('');
     }
 
     bodyEl.innerHTML = html;
@@ -301,34 +475,85 @@
   }
 
   // ==================== Render TAB 2: 進度表 ====================
+  function renderScheduleFilters() {
+    const curFilter = filterByBook[currentBook] || 'all';
+    const filters =
+      currentBook === 'rxl'
+        ? [
+            { key: 'all', label: '全部' },
+            { key: 'stage:1', label: '階段一(喚醒)' },
+            { key: 'stage:2', label: '階段二(保溫)' },
+            { key: 'stage:3', label: '階段三(巡航)' },
+            { key: 'stage:4', label: '階段四(六月)' },
+            { key: '區塊 A', label: '區塊 A' },
+            { key: '區塊 B', label: '區塊 B' },
+            { key: '區塊 C', label: '區塊 C' },
+            { key: '區塊 D', label: '區塊 D' },
+            { key: 'weak', label: '⭐ 卡關頌' }
+          ]
+        : [
+            { key: 'all', label: '全部' },
+            { key: '聽聞軌理（三）', label: '聽聞(三)' },
+            { key: '聽聞軌理（四）', label: '聽聞(四)' },
+            { key: '聽聞軌理（五）', label: '聽聞(五)' },
+            { key: '聽聞軌理（六）', label: '聽聞(六)' },
+            { key: '全篇總串', label: '4-5月總串' },
+            { key: 'weak', label: '⭐ 易錯加強' },
+            { key: 'custom', label: '自訂書目' }
+          ];
+
+    $('schedule-filters').innerHTML = filters
+      .map(
+        (f) =>
+          `<button class="filter-pill ${curFilter === f.key ? 'active' : ''}" data-filter="${f.key}" type="button">${f.label}</button>`
+      )
+      .join('');
+  }
+
   function renderScheduleView() {
+    updateBookSwitcherUI();
+    renderScheduleFilters();
+
     const stats = Store.getOverallStats();
-    $('sched-mastered-chars').textContent = stats.masteredChars.toLocaleString();
-    $('sched-done-days').textContent = stats.doneDays;
-    $('sched-days-left').textContent = stats.daysLeft;
+    if (currentBook === 'rxl') {
+      $('sched-mastered-chars').textContent = `${stats.rxlStage1Done}/${stats.rxlStage1Total}`;
+      $('sched-lbl-1').textContent = '階段一細檢進度';
+      $('sched-done-days').textContent = `${stats.rxlDoneCount}/${stats.rxlTotalCount}`;
+      $('sched-lbl-2').textContent = '總複習任務完成';
+      $('sched-days-left').textContent = stats.rxlDaysLeft;
+      $('sched-lbl-3').textContent = '距 6/30 驗收天數';
+    } else {
+      $('sched-mastered-chars').textContent = stats.masteredChars.toLocaleString();
+      $('sched-lbl-1').textContent = '新段熟背字數 / 2,272';
+      $('sched-done-days').textContent = stats.doneDays;
+      $('sched-lbl-2').textContent = '過關任務 / 70 平日';
+      $('sched-days-left').textContent = stats.daysLeft;
+      $('sched-lbl-3').textContent = '距 5/31 天數';
+    }
 
-    document.querySelectorAll('#schedule-filters .filter-pill').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.filter === currentFilter);
-    });
-
-    const all = Store.getAllSchedules();
-    const filtered = all.filter((s) => {
-      if (currentFilter === 'all') return true;
-      if (currentFilter === 'weak') {
+    const curFilter = filterByBook[currentBook] || 'all';
+    const list = Store.getSchedulesByBook(currentBook);
+    const filtered = list.filter((s) => {
+      if (curFilter === 'all') return true;
+      if (curFilter === 'weak') {
         const p = Store.getProgress(s.id);
         return p.is_weak || Boolean(p.note && p.note.trim());
       }
-      if (currentFilter === 'custom') return Boolean(s.isCustom);
-      return s.section === currentFilter;
+      if (curFilter === 'custom') return Boolean(s.isCustom);
+      if (curFilter.startsWith('stage:')) {
+        return s.stage === Number(curFilter.split(':')[1]);
+      }
+      return s.section === curFilter;
     });
 
+    const todayId = todayScheduleByBook[currentBook];
     const container = $('schedule-list');
     if (filtered.length === 0) {
       container.innerHTML = `<div class="empty-state">${
-        currentFilter === 'weak'
+        curFilter === 'weak'
           ? '目前尚無標記易錯或筆記的段落，背誦時可點擊「☆ 標記易錯句」記錄卡頓處。'
-          : currentFilter === 'custom'
-          ? '尚未新增自訂書目段落，可點右上角「+ 新增」加入心經、修心八偈或入菩薩行論！'
+          : curFilter === 'custom'
+          ? '尚未新增自訂書目段落，可點右上角「+ 新增」加入心經、修心八偈等其他經典！'
           : '此篩選條件下無項目'
       }</div>`;
       return;
@@ -337,15 +562,22 @@
     container.innerHTML = filtered
       .map((s) => {
         const p = Store.getProgress(s.id);
-        const isToday = s.id === todayScheduleId;
-        const isWeekend = s.type === '週末串背' || s.type === '春節緩衝';
-        const isStage5 = s.type === '全篇總串';
-        const tagClass = isWeekend ? 'weekend' : isStage5 ? 'stage5' : '';
+        const isToday = s.id === todayId;
+        const isHighlight =
+          s.type === '週末串背' ||
+          s.type === '週末總檢' ||
+          s.type === '春節緩衝' ||
+          s.type === '隨機抽背';
+        const isSprint =
+          s.type === '全篇總串' ||
+          s.type === '三品全串' ||
+          s.type === '模擬驗收';
+        const tagClass = isHighlight ? 'weekend' : isSprint ? 'stage5' : '';
         const preview = s.content || s.summary || '';
         const classes = ['sched-item'];
         if (isToday) classes.push('is-today');
         if (p.is_done) classes.push('is-done');
-        if (isWeekend) classes.push('is-weekend');
+        if (isHighlight) classes.push('is-weekend');
 
         return `
           <button class="${classes.join(' ')}" data-open-id="${s.id}" type="button">
@@ -508,7 +740,6 @@
     $('books-progress-badge').textContent = `${masteredChars.toLocaleString()} / ${totalChars.toLocaleString()} 字`;
     $('books-progress-fill').style.width = `${Math.round((masteredChars / totalChars) * 100)}%`;
 
-    // 完整會考書目參考
     const catalogEl = $('exam-catalog-content');
     if (!catalogEl.dataset.rendered) {
       catalogEl.innerHTML = Object.entries(Data.EXAM_CATALOG)
@@ -524,7 +755,6 @@
       catalogEl.dataset.rendered = '1';
     }
 
-    // 設定值
     const settings = Store.getSettings();
     $('setting-target-reps').value = settings.defaultTargetReps || 10;
     $('setting-haptic').checked = Boolean(settings.haptic);
@@ -558,6 +788,16 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
+    // Dual-Book Switcher (both Tab 1 & Tab 2)
+    document.querySelectorAll('.book-switcher').forEach((switcher) => {
+      switcher.addEventListener('click', (e) => {
+        const pill = e.target.closest('.book-pill');
+        if (!pill || !pill.dataset.book) return;
+        triggerHaptic(10);
+        switchBook(pill.dataset.book);
+      });
+    });
+
     // Theme toggle
     $('btn-theme-toggle').addEventListener('click', () => {
       const cur = Store.getSettings().theme;
@@ -567,27 +807,39 @@
 
     // Prev / Next day / Back to today
     $('btn-prev-day').addEventListener('click', () => {
-      const list = Store.getAllSchedules();
-      const idx = list.findIndex((s) => s.id === currentScheduleId);
+      const list = Store.getSchedulesByBook(currentBook);
+      const idx = list.findIndex((s) => s.id === getCurrentScheduleId());
       if (idx > 0) {
-        currentScheduleId = list[idx - 1].id;
+        setCurrentScheduleId(list[idx - 1].id);
+        randomDrillRanges = null;
         renderTodayView();
       }
     });
 
     $('btn-next-day').addEventListener('click', () => {
-      const list = Store.getAllSchedules();
-      const idx = list.findIndex((s) => s.id === currentScheduleId);
+      const list = Store.getSchedulesByBook(currentBook);
+      const idx = list.findIndex((s) => s.id === getCurrentScheduleId());
       if (idx >= 0 && idx < list.length - 1) {
-        currentScheduleId = list[idx + 1].id;
+        setCurrentScheduleId(list[idx + 1].id);
+        randomDrillRanges = null;
         renderTodayView();
       }
     });
 
     $('btn-back-today').addEventListener('click', () => {
-      currentScheduleId = todayScheduleId;
+      setCurrentScheduleId(todayScheduleByBook[currentBook]);
       currentScope = 'day';
+      randomDrillRanges = null;
       renderTodayView();
+    });
+
+    // Random drill button (入行論隨機抽 5 頌)
+    $('btn-random-drill').addEventListener('click', () => {
+      randomDrillRanges = drawRandomRxlFive();
+      triggerHaptic(12);
+      renderTodayView();
+      const r = randomDrillRanges[0];
+      showToast(`已抽出第 ${r.ch} 品 第 ${r.from}～${r.to} 頌`);
     });
 
     // Scope switcher
@@ -645,9 +897,7 @@
     };
 
     const scriptureCard = $('scripture-card');
-    ['pointerdown'].forEach((ev) => {
-      scriptureCard.addEventListener(ev, startPeek);
-    });
+    scriptureCard.addEventListener('pointerdown', startPeek);
     ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => {
       scriptureCard.addEventListener(ev, stopPeek);
       window.addEventListener(ev, stopPeek);
@@ -655,7 +905,7 @@
 
     // Weak flag & note
     $('btn-toggle-weak').addEventListener('click', () => {
-      const updated = Store.toggleWeak(currentScheduleId);
+      const updated = Store.toggleWeak(getCurrentScheduleId());
       triggerHaptic(10);
       renderTodayView();
       showToast(updated.is_weak ? '已加入易錯加強清單' : '已取消易錯標記');
@@ -666,7 +916,7 @@
       $('note-saved-tip').textContent = '儲存中…';
       if (noteSaveTimer) clearTimeout(noteSaveTimer);
       noteSaveTimer = setTimeout(() => {
-        Store.saveNote(currentScheduleId, val);
+        Store.saveNote(getCurrentScheduleId(), val);
         $('note-saved-tip').textContent = '✓ 已儲存';
       }, 450);
     });
@@ -674,7 +924,7 @@
     // Thumb Bar: +1, +5, -1, 熟背
     const handleRep = (delta, btnEl) => {
       const modeLabel = Mask.getModeLabel(currentMask);
-      const res = Store.recordRep(currentScheduleId, delta, modeLabel);
+      const res = Store.recordRep(getCurrentScheduleId(), delta, modeLabel);
       if (!res) return;
       triggerHaptic(delta > 0 ? 16 : 8);
       if (delta > 0) {
@@ -688,25 +938,26 @@
     $('btn-rep-minus').addEventListener('click', (e) => handleRep(-1, e.currentTarget));
 
     $('btn-toggle-done').addEventListener('click', () => {
-      const updated = Store.toggleDone(currentScheduleId);
+      const updated = Store.toggleDone(getCurrentScheduleId());
       triggerHaptic(20);
       renderTodayView();
       showToast(updated.is_done ? '太棒了！此段已標記熟背過關 ✓' : '已取消熟背標記');
     });
 
-    // Tab 2: Filters & Item Click
-    document.querySelectorAll('#schedule-filters .filter-pill').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        currentFilter = btn.dataset.filter;
-        renderScheduleView();
-      });
+    // Tab 2: Filters (delegated for dynamic filters) & Item Click
+    $('schedule-filters').addEventListener('click', (e) => {
+      const btn = e.target.closest('.filter-pill');
+      if (!btn || !btn.dataset.filter) return;
+      filterByBook[currentBook] = btn.dataset.filter;
+      renderScheduleView();
     });
 
     $('schedule-list').addEventListener('click', (e) => {
       const itemBtn = e.target.closest('[data-open-id]');
       if (!itemBtn) return;
-      currentScheduleId = itemBtn.dataset.openId;
+      setCurrentScheduleId(itemBtn.dataset.openId);
       currentScope = 'day';
+      randomDrillRanges = null;
       switchTab('tab-today');
     });
 
@@ -736,7 +987,8 @@
       });
       closeAddModal();
       showToast(`已新增「${item.book}・${item.section}」（${item.char_count} 字）`);
-      currentScheduleId = item.id;
+      currentBook = 'gl';
+      setCurrentScheduleId(item.id);
       currentScope = 'day';
       switchTab('tab-today');
     });
@@ -964,17 +1216,20 @@
   // ==================== Init ====================
   function init() {
     applyThemeAndFont();
-    todayScheduleId = findTodayScheduleId();
-    currentScheduleId = todayScheduleId;
+    todayScheduleByBook.gl = findTodayScheduleIdForBook('gl');
+    todayScheduleByBook.rxl = findTodayScheduleIdForBook('rxl');
+    currentScheduleByBook.gl = todayScheduleByBook.gl;
+    currentScheduleByBook.rxl = todayScheduleByBook.rxl;
 
     const settings = Store.getSettings();
+    currentBook = settings.activeBook === 'rxl' ? 'rxl' : 'gl';
+
     const pill = $('sync-status-pill');
     pill.textContent = settings.gasUrl ? '雲端就緒' : '離線本機';
 
     bindEvents();
     renderTodayView();
 
-    // 註冊 Service Worker 支援 PWA 離線使用
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }

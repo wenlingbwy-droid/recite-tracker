@@ -245,6 +245,109 @@ button {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* ==================== Dual-Book Switcher ==================== */
+.book-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.book-pill {
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.16s ease;
+}
+
+.book-pill:active {
+  transform: scale(0.98);
+}
+
+.book-pill.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--surface) 82%, var(--accent-soft));
+  box-shadow: 0 3px 12px rgba(169, 68, 50, 0.12);
+}
+
+.book-pill-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.book-pill.active .book-pill-title {
+  color: var(--accent);
+}
+
+.book-pill-meta {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
+/* ==================== Stanza / Verse Layout (入行論) ==================== */
+.random-drill-bar {
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.stanza-chapter-head {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--bg-subtle);
+  padding: 5px 10px;
+  border-radius: 8px;
+  margin: 14px 0 8px;
+  letter-spacing: 0.03em;
+}
+
+.stanza-chapter-head:first-child {
+  margin-top: 0;
+}
+
+.stanza-row {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.stanza-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.stanza-num {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  min-width: 24px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.stanza-text {
+  flex: 1;
+  min-width: 0;
+}
+
 /* ==================== Date Navigation ==================== */
 .date-nav {
   display: flex;

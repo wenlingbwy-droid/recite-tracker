@@ -35,7 +35,8 @@ window.ReciteStore = (() => {
         fontSize: 22,
         defaultTargetReps: 10,
         haptic: true,
-        gasUrl: ''
+        gasUrl: '',
+        activeBook: 'gl'
       }
     };
   }
@@ -69,7 +70,19 @@ window.ReciteStore = (() => {
   }
 
   function getAllSchedules() {
-    return [...window.ReciteData.DEFAULT_SCHEDULES, ...(state.customSchedules || [])];
+    const glItems = window.ReciteData.DEFAULT_SCHEDULES.map((s) => ({ bookId: 'gl', ...s }));
+    const rxlItems = window.ReciteDataRXL ? window.ReciteDataRXL.SCHEDULES : [];
+    const customItems = (state.customSchedules || []).map((s) => ({ bookId: s.bookId || 'custom', ...s }));
+    return [...glItems, ...rxlItems, ...customItems];
+  }
+
+  function getSchedulesByBook(bookId) {
+    const all = getAllSchedules();
+    if (!bookId || bookId === 'all') return all;
+    if (bookId === 'gl') {
+      return all.filter((s) => s.bookId === 'gl' || s.isCustom);
+    }
+    return all.filter((s) => s.bookId === bookId);
   }
 
   function getScheduleById(id) {
@@ -89,10 +102,10 @@ window.ReciteStore = (() => {
 
   function getTargetReps(schedule) {
     if (!schedule) return state.settings.defaultTargetReps || 10;
-    if (schedule.type === '新進度') {
+    if (schedule.bookId === 'gl' && schedule.type === '新進度') {
       return state.settings.defaultTargetReps || schedule.target_reps || 10;
     }
-    return schedule.target_reps || 5;
+    return schedule.target_reps || 3;
   }
 
   function getSettings() {
@@ -493,6 +506,13 @@ window.ReciteStore = (() => {
     const now = new Date();
     const daysLeft = Math.max(0, Math.ceil((target - now) / (1000 * 60 * 60 * 24)));
 
+    const rxlAll = window.ReciteDataRXL ? window.ReciteDataRXL.SCHEDULES : [];
+    const rxlDoneCount = rxlAll.filter((s) => getProgress(s.id).is_done).length;
+    const rxlStage1All = rxlAll.filter((s) => s.stage === 1 && s.type === '逐日細檢');
+    const rxlStage1Done = rxlStage1All.filter((s) => getProgress(s.id).is_done).length;
+    const rxlTarget = new Date(`${(window.ReciteDataRXL && window.ReciteDataRXL.TARGET_DATE) || '2027-06-30'}T23:59:59`);
+    const rxlDaysLeft = Math.max(0, Math.ceil((rxlTarget - now) / (1000 * 60 * 60 * 24)));
+
     return {
       streak: getStreak(),
       todayReps,
@@ -500,7 +520,12 @@ window.ReciteStore = (() => {
       totalChars,
       masteredChars,
       doneDays,
-      daysLeft
+      daysLeft,
+      rxlDoneCount,
+      rxlTotalCount: rxlAll.length,
+      rxlStage1Done,
+      rxlStage1Total: rxlStage1All.length,
+      rxlDaysLeft
     };
   }
 
@@ -559,6 +584,7 @@ window.ReciteStore = (() => {
   return {
     getLocalDateStr,
     getAllSchedules,
+    getSchedulesByBook,
     getScheduleById,
     getProgress,
     getTargetReps,

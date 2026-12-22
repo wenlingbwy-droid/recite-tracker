@@ -41,6 +41,18 @@
 
       <!-- ==================== TAB 1: 今日背誦 ==================== -->
       <section class="tab-panel active" id="tab-today" aria-label="今日背誦">
+        <!-- 雙書目並行切換 -->
+        <div class="book-switcher" id="today-book-switcher" role="tablist" aria-label="切換背誦書目">
+          <button class="book-pill active" data-book="gl" type="button" role="tab">
+            <span class="book-pill-title">《廣論》聽聞軌理</span>
+            <span class="book-pill-meta" id="pill-meta-gl">今日 0 遍</span>
+          </button>
+          <button class="book-pill" data-book="rxl" type="button" role="tab">
+            <span class="book-pill-title">《入菩薩行論》一～三品</span>
+            <span class="book-pill-meta" id="pill-meta-rxl">今日 0 遍</span>
+          </button>
+        </div>
+
         <!-- 日期與跳轉列 -->
         <div class="date-nav">
           <button class="nav-arrow-btn" id="btn-prev-day" type="button" aria-label="前一個進度">‹</button>
@@ -100,6 +112,9 @@
         <!-- 原文閱讀與遮罩卡片 -->
         <article class="scripture-card" id="scripture-card">
           <div class="scripture-hint hidden" id="scripture-mask-hint"></div>
+          <div class="random-drill-bar hidden" id="random-drill-bar">
+            <button class="btn btn-outline btn-sm" id="btn-random-drill" type="button">🎲 換一組隨機 5 頌</button>
+          </div>
           <div class="scripture-body" id="scripture-body"></div>
           <div class="blind-peek-bar hidden" id="blind-peek-bar">
             <button class="peek-hold-btn" id="btn-blind-peek" type="button">長按此處或內文偷看原文</button>
@@ -129,20 +144,32 @@
 
       <!-- ==================== TAB 2: 進度表 ==================== -->
       <section class="tab-panel" id="tab-schedule" aria-label="進度總覽">
+        <!-- 雙書目並行切換 -->
+        <div class="book-switcher" id="sched-book-switcher" role="tablist" aria-label="切換進度表書目">
+          <button class="book-pill active" data-book="gl" type="button" role="tab">
+            <span class="book-pill-title">《廣論》聽聞軌理</span>
+            <span class="book-pill-meta" id="sched-pill-meta-gl">12/22 ～ 05/31</span>
+          </button>
+          <button class="book-pill" data-book="rxl" type="button" role="tab">
+            <span class="book-pill-title">《入菩薩行論》一～三品</span>
+            <span class="book-pill-meta" id="sched-pill-meta-rxl">12/23 ～ 06/30</span>
+          </button>
+        </div>
+
         <div class="summary-banner">
           <div class="summary-stat">
             <span class="summary-val" id="sched-mastered-chars">0</span>
-            <span class="summary-lbl">新段熟背字數 / 2,272</span>
+            <span class="summary-lbl" id="sched-lbl-1">新段熟背字數 / 2,272</span>
           </div>
           <div class="summary-divider"></div>
           <div class="summary-stat">
             <span class="summary-val" id="sched-done-days">0</span>
-            <span class="summary-lbl">過關任務 / 70 平日</span>
+            <span class="summary-lbl" id="sched-lbl-2">過關任務 / 70 平日</span>
           </div>
           <div class="summary-divider"></div>
           <div class="summary-stat">
             <span class="summary-val" id="sched-days-left">--</span>
-            <span class="summary-lbl">距 5/31 天數</span>
+            <span class="summary-lbl" id="sched-lbl-3">距 5/31 天數</span>
           </div>
         </div>
 
@@ -173,8 +200,12 @@
           </div>
 
           <div class="preset-row" id="exam-presets">
-            <button class="preset-btn active" data-sec="360" data-label="聽聞軌理（一～四、六）" type="button">6 分鐘（一～四、六）</button>
-            <button class="preset-btn" data-sec="420" data-label="聽聞軌理（五）" type="button">7 分鐘（五）</button>
+            <button class="preset-btn active" data-sec="360" data-label="聽聞軌理（一～四、六）" type="button">廣論 6 分（一～四、六）</button>
+            <button class="preset-btn" data-sec="420" data-label="聽聞軌理（五）" type="button">廣論 7 分（五）</button>
+            <button class="preset-btn" data-sec="420" data-label="入行論 第一品（720字）" type="button">入行論 一品 7 分</button>
+            <button class="preset-btn" data-sec="720" data-label="入行論 第二品（1,300字）" type="button">入行論 二品 12 分</button>
+            <button class="preset-btn" data-sec="420" data-label="入行論 第三品（670字）" type="button">入行論 三品 7 分</button>
+            <button class="preset-btn" data-sec="1500" data-label="入行論 一～三品全（2,690字）" type="button">入行論 三品全 25 分</button>
             <button class="preset-btn" data-sec="custom" data-label="自訂模擬" type="button">自訂</button>
           </div>
 
@@ -410,6 +441,7 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script src="./js/data.js"></script>
+  <script src="./js/data_rxl.js"></script>
   <script src="./js/mask.js"></script>
   <script src="./js/store.js"></script>
   <script src="./js/app.js"></script>

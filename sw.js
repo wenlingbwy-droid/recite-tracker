@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recite-tracker-v1';
+const CACHE_NAME = 'recite-tracker-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './icons/icon.svg',
   './css/style.css',
   './js/data.js',
+  './js/data_rxl.js',
   './js/mask.js',
   './js/store.js',
   './js/app.js'
