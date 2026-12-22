@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>廣論恆星・經典背誦打卡</title>
+  <meta name="description" content="福智恆星經典背誦會考個人每日進度、三段遮罩背誦、單手打卡紀錄與會考計時工具" />
+  <meta name="theme-color" content="#F7F3EA" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="背誦打卡" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 頂部簡潔列 -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-seal" aria-hidden="true">誦</span>
+        <div class="brand-text">
+          <h1 class="brand-title">恆星背誦打卡</h1>
+          <span class="brand-sub" id="header-countdown">聽聞軌理・會考備戰</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span class="sync-pill" id="sync-status-pill" title="同步狀態">離線本機</span>
+        <button class="icon-btn" id="btn-theme-toggle" type="button" aria-label="切換深淺色模式" title="切換護眼/夜讀模式">
+          <span id="theme-icon">☾</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="main-content" id="main-content">
+
+      <!-- ==================== TAB 1: 今日背誦 ==================== -->
+      <section class="tab-panel active" id="tab-today" aria-label="今日背誦">
+        <!-- 日期與跳轉列 -->
+        <div class="date-nav">
+          <button class="nav-arrow-btn" id="btn-prev-day" type="button" aria-label="前一個進度">‹</button>
+          <div class="date-nav-center">
+            <div class="date-title-row">
+              <span class="date-label" id="today-date-label">12/22（二）</span>
+              <span class="badge badge-section" id="today-section-badge">聽聞軌理（三）</span>
+            </div>
+            <div class="date-meta-row">
+              <span id="today-type-label">新進度</span>
+              <span>・</span>
+              <span id="today-char-count">29 字</span>
+              <button class="link-pill hidden" id="btn-back-today" type="button">回今日</button>
+            </div>
+          </div>
+          <button class="nav-arrow-btn" id="btn-next-day" type="button" aria-label="下一個進度">›</button>
+        </div>
+
+        <!-- 串背範圍切換（今日新句 / 本週串背 / 本段累計） -->
+        <div class="segmented-control" id="scope-control" role="tablist" aria-label="背誦範圍">
+          <button class="seg-btn active" data-scope="day" type="button" role="tab">今日進度</button>
+          <button class="seg-btn" data-scope="week" type="button" role="tab">本週串背</button>
+          <button class="seg-btn" data-scope="section" type="button" role="tab">本段累計</button>
+        </div>
+
+        <!-- 進度條與次數摘要 -->
+        <div class="progress-card">
+          <div class="progress-top">
+            <div class="progress-nums">
+              <span class="rep-big" id="today-reps-big">0</span>
+              <span class="rep-target" id="today-reps-target">/ 10 遍</span>
+            </div>
+            <div class="progress-badges">
+              <span class="streak-chip" id="today-streak-chip">🔥 連續 0 天</span>
+              <span class="done-chip hidden" id="today-done-chip">✓ 已熟背</span>
+            </div>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" id="today-progress-fill" style="width: 0%;"></div>
+          </div>
+          <div class="milestone-banner hidden" id="today-milestone-banner"></div>
+        </div>
+
+        <!-- 遮罩模式與字體大小列 -->
+        <div class="toolbar-row">
+          <div class="mask-tabs" id="mask-tabs" role="tablist" aria-label="記憶遮罩模式">
+            <button class="mask-btn active" data-mask="full" type="button">全文</button>
+            <button class="mask-btn" data-mask="first" type="button">首字提示</button>
+            <button class="mask-btn" data-mask="blind" type="button">全盲背</button>
+          </div>
+          <div class="font-controls" aria-label="字體大小">
+            <button class="mini-btn" id="btn-font-dec" type="button" title="縮小字體">A-</button>
+            <button class="mini-btn" id="btn-font-inc" type="button" title="放大字體">A+</button>
+          </div>
+        </div>
+
+        <!-- 原文閱讀與遮罩卡片 -->
+        <article class="scripture-card" id="scripture-card">
+          <div class="scripture-hint hidden" id="scripture-mask-hint"></div>
+          <div class="scripture-body" id="scripture-body"></div>
+          <div class="blind-peek-bar hidden" id="blind-peek-bar">
+            <button class="peek-hold-btn" id="btn-blind-peek" type="button">長按此處或內文偷看原文</button>
+          </div>
+        </article>
+
+        <!-- 易錯句標記與卡頓筆記 -->
+        <div class="note-card">
+          <div class="note-header">
+            <button class="flag-btn" id="btn-toggle-weak" type="button">
+              <span id="weak-star-icon">☆</span>
+              <span id="weak-star-text">標記易錯句</span>
+            </button>
+            <span class="note-saved-tip" id="note-saved-tip"></span>
+          </div>
+          <textarea
+            id="today-note-input"
+            class="note-input"
+            rows="2"
+            placeholder="記錄卡頓處或易錯字（例如：「黠慧明了醫」常唸錯），4 月底弱點補強可一鍵篩選…"
+          ></textarea>
+        </div>
+
+        <!-- 底部預留給拇指打卡列的空間 -->
+        <div class="thumb-spacer"></div>
+      </section>
+
+      <!-- ==================== TAB 2: 進度表 ==================== -->
+      <section class="tab-panel" id="tab-schedule" aria-label="進度總覽">
+        <div class="summary-banner">
+          <div class="summary-stat">
+            <span class="summary-val" id="sched-mastered-chars">0</span>
+            <span class="summary-lbl">新段熟背字數 / 2,272</span>
+          </div>
+          <div class="summary-divider"></div>
+          <div class="summary-stat">
+            <span class="summary-val" id="sched-done-days">0</span>
+            <span class="summary-lbl">過關任務 / 70 平日</span>
+          </div>
+          <div class="summary-divider"></div>
+          <div class="summary-stat">
+            <span class="summary-val" id="sched-days-left">--</span>
+            <span class="summary-lbl">距 5/31 天數</span>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="filter-scroll" id="schedule-filters">
+            <button class="filter-pill active" data-filter="all" type="button">全部</button>
+            <button class="filter-pill" data-filter="聽聞軌理（三）" type="button">聽聞(三)</button>
+            <button class="filter-pill" data-filter="聽聞軌理（四）" type="button">聽聞(四)</button>
+            <button class="filter-pill" data-filter="聽聞軌理（五）" type="button">聽聞(五)</button>
+            <button class="filter-pill" data-filter="聽聞軌理（六）" type="button">聽聞(六)</button>
+            <button class="filter-pill" data-filter="全篇總串" type="button">4-5月總串</button>
+            <button class="filter-pill" data-filter="weak" type="button">⭐ 易錯加強</button>
+            <button class="filter-pill" data-filter="custom" type="button">自訂書目</button>
+          </div>
+          <button class="add-passage-btn" id="btn-open-add-modal" type="button">+ 新增</button>
+        </div>
+
+        <div class="schedule-list" id="schedule-list"></div>
+      </section>
+
+      <!-- ==================== TAB 3: 會考・統計 ==================== -->
+      <section class="tab-panel" id="tab-exam" aria-label="會考計時與打卡統計">
+        <!-- 會考模擬計時器 -->
+        <div class="card exam-card">
+          <div class="card-header">
+            <h2 class="card-title">會考計時模擬考</h2>
+            <span class="badge badge-subtle">合格標準：扣分 ≤ 5</span>
+          </div>
+
+          <div class="preset-row" id="exam-presets">
+            <button class="preset-btn active" data-sec="360" data-label="聽聞軌理（一～四、六）" type="button">6 分鐘（一～四、六）</button>
+            <button class="preset-btn" data-sec="420" data-label="聽聞軌理（五）" type="button">7 分鐘（五）</button>
+            <button class="preset-btn" data-sec="custom" data-label="自訂模擬" type="button">自訂</button>
+          </div>
+
+          <div class="custom-min-row hidden" id="custom-min-row">
+            <label for="custom-min-input">自訂分鐘數：</label>
+            <input type="number" id="custom-min-input" min="1" max="60" value="5" />
+            <button class="mini-btn" id="btn-apply-custom-min" type="button">套用</button>
+          </div>
+
+          <div class="timer-display-wrap">
+            <div class="timer-clock" id="timer-clock">06:00</div>
+            <div class="timer-sub" id="timer-sub">聽聞軌理（一～四、六）限時 6 分鐘</div>
+          </div>
+
+          <div class="timer-controls">
+            <button class="btn btn-primary" id="btn-timer-start" type="button">開始計時</button>
+            <button class="btn btn-secondary" id="btn-timer-reset" type="button">重設</button>
+          </div>
+
+          <div class="deduction-box">
+            <div class="deduction-info">
+              <span class="deduction-label">模擬扣分（忘詞 / 錯字）</span>
+              <span class="deduction-status pass" id="deduction-status">目前合格</span>
+            </div>
+            <div class="deduction-actions">
+              <button class="mini-round-btn" id="btn-deduct-minus" type="button" aria-label="減少扣分">−</button>
+              <span class="deduction-num" id="deduction-num">0</span>
+              <button class="mini-round-btn danger" id="btn-deduct-plus" type="button" aria-label="增加扣分">+1</button>
+              <button class="btn btn-outline btn-sm" id="btn-save-exam" type="button">儲存成績</button>
+            </div>
+          </div>
+
+          <div class="exam-history" id="exam-history"></div>
+        </div>
+
+        <!-- 四格統計 -->
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <span class="stat-tile-val" id="stat-streak">0</span>
+            <span class="stat-tile-lbl">連續打卡天數</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile-val" id="stat-today-reps">0</span>
+            <span class="stat-tile-lbl">今日總遍數</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile-val" id="stat-total-reps">0</span>
+            <span class="stat-tile-lbl">累計總遍數</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile-val" id="stat-total-chars">0</span>
+            <span class="stat-tile-lbl">累計誦讀字數</span>
+          </div>
+        </div>
+
+        <!-- 打卡月曆熱度圖 -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">打卡月曆熱度圖</h2>
+            <div class="cal-nav">
+              <button class="mini-btn" id="btn-cal-prev" type="button" aria-label="上個月">‹</button>
+              <span class="cal-month-label" id="cal-month-label">2026年 12月</span>
+              <button class="mini-btn" id="btn-cal-next" type="button" aria-label="下個月">›</button>
+            </div>
+          </div>
+          <div class="cal-weekdays">
+            <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+          </div>
+          <div class="cal-grid" id="cal-grid"></div>
+          <div class="cal-day-detail hidden" id="cal-day-detail"></div>
+        </div>
+
+        <!-- 最近打卡流水帳 -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">最近打卡紀錄</h2>
+            <span class="badge badge-subtle" id="logs-count-badge">0 筆</span>
+          </div>
+          <div class="logs-list" id="logs-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: 書目・設定 ==================== -->
+      <section class="tab-panel" id="tab-books" aria-label="書目與設定">
+        <!-- 個人會考書目總計（9,106 字） -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">個人會考書目（9,106 字）</h2>
+            <span class="badge badge-accent" id="books-progress-badge">1,114 / 9,106 字</span>
+          </div>
+          <div class="progress-track" style="margin-bottom: 12px;">
+            <div class="progress-fill" id="books-progress-fill" style="width: 12%;"></div>
+          </div>
+          <p class="helper-text">點擊右側狀態標籤可依序切換：未開始 → 背誦中 → 已熟背。聽聞軌理（三）～（六）會同步進度表熟背狀態。</p>
+          <div class="books-list" id="books-list"></div>
+        </div>
+
+        <!-- 完整會考書目參考（可折疊） -->
+        <details class="card collapsible-card">
+          <summary class="collapsible-summary">
+            <span>福智恆星會考成人組完整書目參考</span>
+            <span class="chevron">▾</span>
+          </summary>
+          <div class="catalog-content" id="exam-catalog-content"></div>
+        </details>
+
+        <!-- 偏好設定 -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">背誦偏好設定</h2>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">每日預設目標遍數</div>
+              <div class="setting-sub">平日新進度的目標次數</div>
+            </div>
+            <input type="number" class="setting-num-input" id="setting-target-reps" min="1" max="100" value="10" />
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">按鈕觸覺震動回饋</div>
+              <div class="setting-sub">支援行動裝置點擊 +1 時輕微震動</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setting-haptic" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Google Sheets (GAS) 雲端同步 -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Google Sheets 雲端同步（選用）</h2>
+            <span class="badge badge-subtle" id="gas-status-badge">未連結</span>
+          </div>
+          <p class="helper-text">不設定也能完全離線使用！若要多裝置同步，請部署專案內 <code>gas/Code.gs</code> 並貼上網路應用程式網址（前端採樂觀更新＋2 秒防抖批次寫入）。</p>
+          <div class="gas-input-group">
+            <input type="url" id="setting-gas-url" class="text-input" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" id="btn-gas-save-sync" type="button">儲存並立即同步</button>
+            <button class="btn btn-outline btn-sm" id="btn-gas-pull" type="button">從雲端還原</button>
+          </div>
+        </div>
+
+        <!-- 備份與 CSV 匯出 -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">資料備份與匯出</h2>
+          </div>
+          <div class="btn-grid-2">
+            <button class="btn btn-outline btn-sm" id="btn-export-json" type="button">匯出 JSON 備份</button>
+            <button class="btn btn-outline btn-sm" id="btn-import-json" type="button">匯入 JSON 還原</button>
+            <button class="btn btn-outline btn-sm" id="btn-export-schedules-csv" type="button">匯出進度表 CSV</button>
+            <button class="btn btn-outline btn-sm" id="btn-export-logs-csv" type="button">匯出打卡紀錄 CSV</button>
+          </div>
+          <input type="file" id="import-file-input" accept=".json" class="hidden" />
+        </div>
+      </section>
+    </main>
+
+    <!-- 單手拇指熱區打卡列（僅在今日背誦分頁顯示） -->
+    <div class="thumb-bar" id="thumb-bar" aria-label="快速打卡操作列">
+      <button class="thumb-sub-btn" id="btn-rep-minus" type="button" aria-label="減少一次" title="修正 -1">−1</button>
+      <button class="thumb-main-btn" id="btn-rep-plus" type="button">
+        <span class="thumb-main-plus">+1 遍</span>
+        <span class="thumb-main-meta" id="thumb-mode-meta">看書讀・目前 0 遍</span>
+      </button>
+      <button class="thumb-sub-btn accent-tint" id="btn-rep-plus5" type="button" aria-label="一次加五遍" title="批次 +5">+5</button>
+      <button class="thumb-done-btn" id="btn-toggle-done" type="button" aria-label="標記熟背過關" title="標記熟背過關">
+        <span id="done-btn-icon">○</span>
+        <span class="thumb-done-lbl">熟背</span>
+      </button>
+    </div>
+
+    <!-- 底部導覽列 -->
+    <nav class="bottom-nav" aria-label="主導覽">
+      <button class="nav-item active" data-tab="tab-today" type="button">
+        <span class="nav-icon">📖</span>
+        <span class="nav-text">今日背誦</span>
+      </button>
+      <button class="nav-item" data-tab="tab-schedule" type="button">
+        <span class="nav-icon">📅</span>
+        <span class="nav-text">進度表</span>
+      </button>
+      <button class="nav-item" data-tab="tab-exam" type="button">
+        <span class="nav-icon">⏱</span>
+        <span class="nav-text">會考・統計</span>
+      </button>
+      <button class="nav-item" data-tab="tab-books" type="button">
+        <span class="nav-icon">📚</span>
+        <span class="nav-text">書目・設定</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 新增自訂背誦段落 Modal -->
+  <div class="modal-backdrop hidden" id="add-modal" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="add-modal-title">新增自訂背誦段落</h3>
+        <button class="icon-btn" id="btn-close-add-modal" type="button" aria-label="關閉">✕</button>
+      </div>
+      <form id="add-passage-form" class="modal-form">
+        <div class="form-field">
+          <label for="new-book">書目名稱</label>
+          <input type="text" id="new-book" class="text-input" placeholder="例如：心經、修心八偈、入菩薩行論" required />
+        </div>
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="new-section">分段 / 篇名</label>
+            <input type="text" id="new-section" class="text-input" placeholder="例如：第一品（一）" required />
+          </div>
+          <div class="form-field">
+            <label for="new-date">預定日期</label>
+            <input type="date" id="new-date" class="text-input" required />
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="new-content">背誦原文（建議含句讀「‧」或「。」以啟用首字提示）</label>
+          <textarea id="new-content" class="note-input" rows="5" placeholder="請貼上背誦原文…" required></textarea>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-secondary" id="btn-cancel-add" type="button">取消</button>
+          <button class="btn btn-primary" type="submit">加入背誦清單</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast 訊息提示 -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="./js/data.js"></script>
+  <script src="./js/mask.js"></script>
+  <script src="./js/store.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

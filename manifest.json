@@ -1,0 +1,19 @@
+{
+  "name": "廣論恆星・經典背誦打卡",
+  "short_name": "背誦打卡",
+  "description": "福智恆星經典背誦會考個人每日進度、遮罩背誦、打卡紀錄與會考計時工具",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F3EA",
+  "theme_color": "#F7F3EA",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

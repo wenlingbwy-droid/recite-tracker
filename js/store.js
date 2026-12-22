@@ -1,0 +1,588 @@
+/**
+ * 狀態管理、LocalStorage 持久化、樂觀更新＋防抖 GAS 雲端同步、CSV/JSON 匯出
+ */
+
+window.ReciteStore = (() => {
+  const STORAGE_KEY = 'recite_tracker_state_v1';
+  const SYNC_DEBOUNCE_MS = 2000;
+
+  let syncTimer = null;
+  let pendingScheduleIds = new Set();
+  let pendingLogs = [];
+  let onSyncStateChange = () => {};
+
+  function getLocalDateStr(d = new Date()) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function createDefaultState() {
+    const booksStatus = {};
+    window.ReciteData.PERSONAL_BOOKS.forEach((b) => {
+      booksStatus[b.id] = b.defaultStatus;
+    });
+    return {
+      version: 1,
+      progress: {},        // scheduleId -> { total_reps, is_done, is_weak, note, updated_at }
+      logs: [],            // [{ id, timestamp, date, schedule_id, label, delta, mode, chars, note }]
+      customSchedules: [], // 自訂背誦段落
+      booksStatus,
+      examRecords: [],     // [{ timestamp, label, limitSec, elapsedSec, deductions, passed }]
+      settings: {
+        theme: 'light',
+        fontSize: 22,
+        defaultTargetReps: 10,
+        haptic: true,
+        gasUrl: ''
+      }
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return createDefaultState();
+      const parsed = JSON.parse(raw);
+      const base = createDefaultState();
+      return {
+        ...base,
+        ...parsed,
+        booksStatus: { ...base.booksStatus, ...(parsed.booksStatus || {}) },
+        settings: { ...base.settings, ...(parsed.settings || {}) }
+      };
+    } catch (e) {
+      console.error('Failed to load state:', e);
+      return createDefaultState();
+    }
+  }
+
+  let state = loadState();
+
+  function saveLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      console.error('Failed to save state:', e);
+    }
+  }
+
+  function getAllSchedules() {
+    return [...window.ReciteData.DEFAULT_SCHEDULES, ...(state.customSchedules || [])];
+  }
+
+  function getScheduleById(id) {
+    return getAllSchedules().find((s) => s.id === id) || null;
+  }
+
+  function getProgress(scheduleId) {
+    const p = state.progress[scheduleId];
+    return {
+      total_reps: p ? Number(p.total_reps || 0) : 0,
+      is_done: Boolean(p && p.is_done),
+      is_weak: Boolean(p && p.is_weak),
+      note: p && p.note ? p.note : '',
+      updated_at: p ? p.updated_at : null
+    };
+  }
+
+  function getTargetReps(schedule) {
+    if (!schedule) return state.settings.defaultTargetReps || 10;
+    if (schedule.type === '新進度') {
+      return state.settings.defaultTargetReps || schedule.target_reps || 10;
+    }
+    return schedule.target_reps || 5;
+  }
+
+  function getSettings() {
+    return state.settings;
+  }
+
+  function updateSettings(patch) {
+    state.settings = { ...state.settings, ...patch };
+    saveLocal();
+    return state.settings;
+  }
+
+  function setSyncListener(fn) {
+    onSyncStateChange = fn;
+  }
+
+  function emitSyncState(status, text) {
+    onSyncStateChange({ status, text });
+  }
+
+  function queueCloudSync(scheduleId, logEntry) {
+    if (!state.settings.gasUrl) return;
+    if (scheduleId) pendingScheduleIds.add(scheduleId);
+    if (logEntry) pendingLogs.push(logEntry);
+
+    emitSyncState('syncing', '待同步…');
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      flushCloudSync();
+    }, SYNC_DEBOUNCE_MS);
+  }
+
+  async function flushCloudSync() {
+    const url = (state.settings.gasUrl || '').trim();
+    if (!url) {
+      emitSyncState('offline', '離線本機');
+      return { ok: false, reason: 'no_url' };
+    }
+
+    const idsToSend = Array.from(pendingScheduleIds);
+    const logsToSend = [...pendingLogs];
+    pendingScheduleIds.clear();
+    pendingLogs = [];
+
+    const schedulesPayload = idsToSend
+      .map((id) => {
+        const s = getScheduleById(id);
+        if (!s) return null;
+        const p = getProgress(id);
+        return {
+          id: s.id,
+          book: s.book,
+          section: s.section,
+          target_date: s.target_date,
+          type: s.type,
+          content: s.content || s.summary || '',
+          char_count: s.char_count,
+          target_reps: getTargetReps(s),
+          total_reps: p.total_reps,
+          is_done: p.is_done,
+          is_weak: p.is_weak,
+          note: p.note
+        };
+      })
+      .filter(Boolean);
+
+    if (schedulesPayload.length === 0 && logsToSend.length === 0) {
+      emitSyncState('synced', '已同步');
+      return { ok: true };
+    }
+
+    emitSyncState('syncing', '同步中…');
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'sync',
+          schedules: schedulesPayload,
+          logs: logsToSend
+        })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      emitSyncState('synced', '已同步');
+      return { ok: true };
+    } catch (err) {
+      console.error('GAS sync failed:', err);
+      // Re-queue so data is never lost
+      idsToSend.forEach((id) => pendingScheduleIds.add(id));
+      pendingLogs = [...logsToSend, ...pendingLogs];
+      emitSyncState('error', '同步待重試');
+      return { ok: false, error: err.message };
+    }
+  }
+
+  async function syncAllToCloud() {
+    const url = (state.settings.gasUrl || '').trim();
+    if (!url) return { ok: false, error: '尚未設定 GAS 網址' };
+    emitSyncState('syncing', '全量同步中…');
+    try {
+      const schedulesPayload = getAllSchedules().map((s) => {
+        const p = getProgress(s.id);
+        return {
+          id: s.id,
+          book: s.book,
+          section: s.section,
+          target_date: s.target_date,
+          type: s.type,
+          content: s.content || s.summary || '',
+          char_count: s.char_count,
+          target_reps: getTargetReps(s),
+          total_reps: p.total_reps,
+          is_done: p.is_done,
+          is_weak: p.is_weak,
+          note: p.note
+        };
+      });
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'full_sync',
+          schedules: schedulesPayload,
+          logs: state.logs.slice(0, 200)
+        })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      pendingScheduleIds.clear();
+      pendingLogs = [];
+      emitSyncState('synced', '已同步');
+      return { ok: true };
+    } catch (err) {
+      emitSyncState('error', '同步失敗');
+      return { ok: false, error: err.message };
+    }
+  }
+
+  async function pullFromCloud() {
+    const url = (state.settings.gasUrl || '').trim();
+    if (!url) return { ok: false, error: '尚未設定 GAS 網址' };
+    emitSyncState('syncing', '還原中…');
+    try {
+      const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}action=pull`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (Array.isArray(data.schedules)) {
+        data.schedules.forEach((row) => {
+          if (!row.id) return;
+          state.progress[row.id] = {
+            total_reps: Number(row.total_reps || 0),
+            is_done: row.is_done === true || row.is_done === 'TRUE' || row.is_done === 'true',
+            is_weak: row.is_weak === true || row.is_weak === 'TRUE' || row.is_weak === 'true',
+            note: row.note || '',
+            updated_at: new Date().toISOString()
+          };
+        });
+      }
+      if (Array.isArray(data.logs) && data.logs.length > 0) {
+        const existingIds = new Set(state.logs.map((l) => l.id || l.timestamp));
+        data.logs.forEach((row) => {
+          const key = row.id || row.timestamp;
+          if (!existingIds.has(key)) {
+            const sched = getScheduleById(row.schedule_id);
+            state.logs.push({
+              id: key,
+              timestamp: row.timestamp,
+              date: String(row.timestamp || '').slice(0, 10) || getLocalDateStr(),
+              schedule_id: row.schedule_id,
+              label: sched ? `${sched.date_label} ${sched.section}` : row.schedule_id,
+              delta: Number(row.delta || 1),
+              mode: row.mode || '看書讀',
+              chars: sched ? sched.char_count : 0,
+              note: row.note || ''
+            });
+          }
+        });
+        state.logs.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+      }
+      saveLocal();
+      emitSyncState('synced', '已還原');
+      return { ok: true };
+    } catch (err) {
+      emitSyncState('error', '還原失敗');
+      return { ok: false, error: err.message };
+    }
+  }
+
+  function recordRep(scheduleId, delta, modeLabel) {
+    const sched = getScheduleById(scheduleId);
+    if (!sched) return null;
+    const prev = getProgress(scheduleId);
+    const nextReps = Math.max(0, prev.total_reps + delta);
+    const actualDelta = nextReps - prev.total_reps;
+    if (actualDelta === 0) return prev;
+
+    const now = new Date();
+    const updated = {
+      ...prev,
+      total_reps: nextReps,
+      updated_at: now.toISOString()
+    };
+    state.progress[scheduleId] = updated;
+
+    const logEntry = {
+      id: `LOG-${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: now.toISOString(),
+      date: getLocalDateStr(now),
+      schedule_id: scheduleId,
+      label: `${sched.date_label}・${sched.section}`,
+      delta: actualDelta,
+      mode: modeLabel || '看書讀',
+      chars: sched.char_count || 0,
+      note: prev.note || ''
+    };
+    state.logs.unshift(logEntry);
+    if (state.logs.length > 2000) {
+      state.logs = state.logs.slice(0, 2000);
+    }
+
+    saveLocal();
+    queueCloudSync(scheduleId, logEntry);
+    return { progress: updated, log: logEntry };
+  }
+
+  function toggleDone(scheduleId) {
+    const prev = getProgress(scheduleId);
+    const updated = {
+      ...prev,
+      is_done: !prev.is_done,
+      updated_at: new Date().toISOString()
+    };
+    state.progress[scheduleId] = updated;
+    saveLocal();
+    queueCloudSync(scheduleId, null);
+    return updated;
+  }
+
+  function toggleWeak(scheduleId) {
+    const prev = getProgress(scheduleId);
+    const updated = {
+      ...prev,
+      is_weak: !prev.is_weak,
+      updated_at: new Date().toISOString()
+    };
+    state.progress[scheduleId] = updated;
+    saveLocal();
+    queueCloudSync(scheduleId, null);
+    return updated;
+  }
+
+  function saveNote(scheduleId, noteText) {
+    const prev = getProgress(scheduleId);
+    const updated = {
+      ...prev,
+      note: noteText,
+      updated_at: new Date().toISOString()
+    };
+    state.progress[scheduleId] = updated;
+    saveLocal();
+    queueCloudSync(scheduleId, null);
+    return updated;
+  }
+
+  function addCustomSchedule({ book, section, target_date, content }) {
+    const chars = window.ReciteMask.countChineseChars(content);
+    const d = new Date(`${target_date}T00:00:00`);
+    const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const date_label = isNaN(d.getTime()) ? target_date : `${mm}/${dd}（${weekDays[d.getDay()]}）`;
+
+    const newItem = {
+      id: `CUSTOM-${Date.now()}`,
+      book: book.trim(),
+      section: section.trim(),
+      stage: 99,
+      target_date,
+      date_label,
+      week_key: `CUSTOM-${target_date.slice(0, 7)}`,
+      type: '自訂進度',
+      char_count: chars,
+      target_reps: state.settings.defaultTargetReps || 10,
+      content: content.trim(),
+      isCustom: true
+    };
+    state.customSchedules.push(newItem);
+    saveLocal();
+    queueCloudSync(newItem.id, null);
+    return newItem;
+  }
+
+  function cycleBookStatus(bookId) {
+    const order = ['todo', 'doing', 'done'];
+    const cur = state.booksStatus[bookId] || 'todo';
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    state.booksStatus[bookId] = next;
+    saveLocal();
+    return next;
+  }
+
+  function getBookEffectiveStatus(book) {
+    if (book.linkedSection) {
+      const items = getAllSchedules().filter(
+        (s) => s.section === book.linkedSection && s.type === '新進度'
+      );
+      if (items.length > 0) {
+        const doneCount = items.filter((s) => getProgress(s.id).is_done).length;
+        const repSum = items.reduce((acc, s) => acc + getProgress(s.id).total_reps, 0);
+        if (doneCount === items.length) return 'done';
+        if (doneCount > 0 || repSum > 0) return 'doing';
+      }
+    }
+    return state.booksStatus[book.id] || book.defaultStatus || 'todo';
+  }
+
+  function addExamRecord(record) {
+    state.examRecords.unshift(record);
+    if (state.examRecords.length > 50) {
+      state.examRecords = state.examRecords.slice(0, 50);
+    }
+    saveLocal();
+    return state.examRecords;
+  }
+
+  function getExamRecords() {
+    return state.examRecords || [];
+  }
+
+  function getLogs() {
+    return state.logs || [];
+  }
+
+  /**
+   * 統計每日遍數（回傳 Map: 'YYYY-MM-DD' -> { reps, chars, logs }）
+   */
+  function getDailyStatsMap() {
+    const map = {};
+    (state.logs || []).forEach((log) => {
+      const d = log.date || String(log.timestamp || '').slice(0, 10);
+      if (!d) return;
+      if (!map[d]) map[d] = { reps: 0, chars: 0, logs: [] };
+      map[d].reps += Number(log.delta || 0);
+      map[d].chars += Number(log.delta || 0) * Number(log.chars || 0);
+      map[d].logs.push(log);
+    });
+    return map;
+  }
+
+  /**
+   * 計算連續打卡天數（Streak）
+   */
+  function getStreak() {
+    const daily = getDailyStatsMap();
+    const today = new Date();
+    let cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+
+    // 若今天尚未打卡，從昨天往回算（保留既有連勝紀錄直到本日結束）
+    if (!daily[getLocalDateStr(cursor)] || daily[getLocalDateStr(cursor)].reps <= 0) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    let streak = 0;
+    while (true) {
+      const key = getLocalDateStr(cursor);
+      if (daily[key] && daily[key].reps > 0) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }
+
+  function getOverallStats() {
+    const daily = getDailyStatsMap();
+    const todayKey = getLocalDateStr();
+    const todayReps = daily[todayKey] ? Math.max(0, daily[todayKey].reps) : 0;
+
+    let totalReps = 0;
+    let totalChars = 0;
+    Object.values(daily).forEach((v) => {
+      if (v.reps > 0) totalReps += v.reps;
+      if (v.chars > 0) totalChars += v.chars;
+    });
+
+    const newSchedules = window.ReciteData.DEFAULT_SCHEDULES.filter((s) => s.type === '新進度');
+    let masteredChars = 0;
+    let doneDays = 0;
+    newSchedules.forEach((s) => {
+      if (getProgress(s.id).is_done) {
+        masteredChars += s.char_count;
+        doneDays++;
+      }
+    });
+
+    const target = new Date(`${window.ReciteData.EXAM_TARGET_DATE}T23:59:59`);
+    const now = new Date();
+    const daysLeft = Math.max(0, Math.ceil((target - now) / (1000 * 60 * 60 * 24)));
+
+    return {
+      streak: getStreak(),
+      todayReps,
+      totalReps,
+      totalChars,
+      masteredChars,
+      doneDays,
+      daysLeft
+    };
+  }
+
+  function exportJSON() {
+    return JSON.stringify(state, null, 2);
+  }
+
+  function importJSON(raw) {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.progress) {
+      throw new Error('檔案格式不正確，請選擇本工具匯出的 JSON 備份檔');
+    }
+    const base = createDefaultState();
+    state = {
+      ...base,
+      ...parsed,
+      booksStatus: { ...base.booksStatus, ...(parsed.booksStatus || {}) },
+      settings: { ...base.settings, ...(parsed.settings || {}) }
+    };
+    saveLocal();
+    return state;
+  }
+
+  function csvEscape(val) {
+    const str = String(val === undefined || val === null ? '' : val);
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  }
+
+  function exportSchedulesCSV() {
+    const header = [
+      'id', 'book', 'section', 'target_date', 'type', 'content',
+      'char_count', 'target_reps', 'total_reps', 'is_done', 'is_weak', 'note'
+    ];
+    const rows = getAllSchedules().map((s) => {
+      const p = getProgress(s.id);
+      return [
+        s.id, s.book, s.section, s.target_date, s.type,
+        s.content || s.summary || '', s.char_count, getTargetReps(s),
+        p.total_reps, p.is_done, p.is_weak, p.note
+      ].map(csvEscape).join(',');
+    });
+    return '\uFEFF' + [header.join(','), ...rows].join('\r\n');
+  }
+
+  function exportLogsCSV() {
+    const header = ['timestamp', 'schedule_id', 'delta', 'mode', 'note'];
+    const rows = (state.logs || []).map((l) =>
+      [l.timestamp, l.schedule_id, l.delta, l.mode, l.note || ''].map(csvEscape).join(',')
+    );
+    return '\uFEFF' + [header.join(','), ...rows].join('\r\n');
+  }
+
+  return {
+    getLocalDateStr,
+    getAllSchedules,
+    getScheduleById,
+    getProgress,
+    getTargetReps,
+    getSettings,
+    updateSettings,
+    setSyncListener,
+    syncAllToCloud,
+    pullFromCloud,
+    recordRep,
+    toggleDone,
+    toggleWeak,
+    saveNote,
+    addCustomSchedule,
+    cycleBookStatus,
+    getBookEffectiveStatus,
+    addExamRecord,
+    getExamRecords,
+    getLogs,
+    getDailyStatsMap,
+    getStreak,
+    getOverallStats,
+    exportJSON,
+    importJSON,
+    exportSchedulesCSV,
+    exportLogsCSV
+  };
+})();
