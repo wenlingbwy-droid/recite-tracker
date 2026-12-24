@@ -8,11 +8,14 @@
   const Data = window.ReciteData;
   const DataRXL = window.ReciteDataRXL;
 
+  const APP_VERSION = 'v1.4';
+
   // UI 狀態
   let currentTab = 'tab-today';
   let currentBook = Store.getSettings().activeBook || 'gl'; // 'gl' | 'rxl'
   const currentScheduleByBook = { gl: null, rxl: null };
   const todayScheduleByBook = { gl: null, rxl: null };
+  const userNavigatedByBook = { gl: false, rxl: false };
 
   let currentScope = 'day';    // 'day' | 'week' | 'section'
   let currentMask = 'full';    // 'full' | 'first' | 'blind'
@@ -129,6 +132,42 @@
     const upcoming = list.find((s) => s.target_date >= todayStr);
     if (upcoming) return upcoming.id;
     return list[list.length - 1]?.id || null;
+  }
+
+  /**
+   * 判斷單一進度是否「遍數已達標且已熟背」
+   */
+  function isScheduleCompleted(sched) {
+    if (!sched) return false;
+    const p = Store.getProgress(sched.id);
+    const target = Store.getTargetReps(sched);
+    return Boolean(p.is_done) && p.total_reps >= target;
+  }
+
+  /**
+   * 剛開啟頁面時的初始進度定位：
+   * - 若今日進度尚未達標或尚未熟背（未超前），維持顯示今日進度
+   * - 若今日進度已達標且已熟背（進度超前），往後帶入第一個遍數未達標或未熟背的進度
+   */
+  function findInitialScheduleIdForBook(bookId) {
+    const list = Store.getSchedulesByBook(bookId);
+    if (list.length === 0) return null;
+
+    const todayId = todayScheduleByBook[bookId] || findTodayScheduleIdForBook(bookId);
+    const todayIdx = list.findIndex((s) => s.id === todayId);
+    if (todayIdx < 0) return list[0].id;
+
+    if (!isScheduleCompleted(list[todayIdx])) {
+      return list[todayIdx].id;
+    }
+
+    for (let i = todayIdx + 1; i < list.length; i++) {
+      if (!isScheduleCompleted(list[i])) {
+        return list[i].id;
+      }
+    }
+
+    return list[list.length - 1].id;
   }
 
   /**
@@ -810,6 +849,7 @@
       const list = Store.getSchedulesByBook(currentBook);
       const idx = list.findIndex((s) => s.id === getCurrentScheduleId());
       if (idx > 0) {
+        userNavigatedByBook[currentBook] = true;
         setCurrentScheduleId(list[idx - 1].id);
         randomDrillRanges = null;
         renderTodayView();
@@ -820,6 +860,7 @@
       const list = Store.getSchedulesByBook(currentBook);
       const idx = list.findIndex((s) => s.id === getCurrentScheduleId());
       if (idx >= 0 && idx < list.length - 1) {
+        userNavigatedByBook[currentBook] = true;
         setCurrentScheduleId(list[idx + 1].id);
         randomDrillRanges = null;
         renderTodayView();
@@ -827,6 +868,7 @@
     });
 
     $('btn-back-today').addEventListener('click', () => {
+      userNavigatedByBook[currentBook] = true;
       setCurrentScheduleId(todayScheduleByBook[currentBook]);
       currentScope = 'day';
       randomDrillRanges = null;
@@ -955,6 +997,7 @@
     $('schedule-list').addEventListener('click', (e) => {
       const itemBtn = e.target.closest('[data-open-id]');
       if (!itemBtn) return;
+      userNavigatedByBook[currentBook] = true;
       setCurrentScheduleId(itemBtn.dataset.openId);
       currentScope = 'day';
       randomDrillRanges = null;
@@ -1307,6 +1350,13 @@
     if (!url) return;
     const res = await Store.autoSyncFromCloud(minIntervalMs);
     if (res && res.ok) {
+      if (opts.isInitial) {
+        ['gl', 'rxl'].forEach((bk) => {
+          if (!userNavigatedByBook[bk]) {
+            currentScheduleByBook[bk] = findInitialScheduleIdForBook(bk);
+          }
+        });
+      }
       rerenderCurrentTab();
       if (opts.showToastOnSuccess) {
         showToast('已從 Google Sheets 同步最新資料 ✓');
@@ -1319,14 +1369,16 @@
   // ==================== Init ====================
   function init() {
     applyThemeAndFont();
+    const verEl = $('app-version-tag');
+    if (verEl) verEl.textContent = APP_VERSION;
 
     // 若網址列帶有 ?gas=... 自動擷取並儲存同步網址
     const capturedGasUrl = Store.captureGasUrlFromQuery();
 
     todayScheduleByBook.gl = findTodayScheduleIdForBook('gl');
     todayScheduleByBook.rxl = findTodayScheduleIdForBook('rxl');
-    currentScheduleByBook.gl = todayScheduleByBook.gl;
-    currentScheduleByBook.rxl = todayScheduleByBook.rxl;
+    currentScheduleByBook.gl = findInitialScheduleIdForBook('gl');
+    currentScheduleByBook.rxl = findInitialScheduleIdForBook('rxl');
 
     const settings = Store.getSettings();
     currentBook = settings.activeBook === 'rxl' ? 'rxl' : 'gl';
@@ -1339,7 +1391,7 @@
 
     // 開啟網站若偵測到 Google Sheets 雲端同步網址，自動將雲端資料同步到目前裝置
     if (settings.gasUrl) {
-      runAutoCloudSync(0, { showToastOnSuccess: Boolean(capturedGasUrl) });
+      runAutoCloudSync(0, { isInitial: true, showToastOnSuccess: Boolean(capturedGasUrl) });
     }
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

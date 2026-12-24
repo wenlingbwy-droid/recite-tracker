@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recite-tracker-v3';
+const CACHE_NAME = 'recite-tracker-v1.4';
 const ASSETS = [
   './',
   './index.html',
