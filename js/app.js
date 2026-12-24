@@ -8,7 +8,7 @@
   const Data = window.ReciteData;
   const DataRXL = window.ReciteDataRXL;
 
-  const APP_VERSION = 'v1.4';
+  const APP_VERSION = 'v1.5';
 
   // UI 狀態
   let currentTab = 'tab-today';
@@ -1350,13 +1350,12 @@
     if (!url) return;
     const res = await Store.autoSyncFromCloud(minIntervalMs);
     if (res && res.ok) {
-      if (opts.isInitial) {
-        ['gl', 'rxl'].forEach((bk) => {
-          if (!userNavigatedByBook[bk]) {
-            currentScheduleByBook[bk] = findInitialScheduleIdForBook(bk);
-          }
-        });
-      }
+      // 若使用者尚未手動切換日期，同步後依最新進度自動定位（今日已達標熟背則進下一段）
+      ['gl', 'rxl'].forEach((bk) => {
+        if (!userNavigatedByBook[bk]) {
+          currentScheduleByBook[bk] = findInitialScheduleIdForBook(bk);
+        }
+      });
       rerenderCurrentTab();
       if (opts.showToastOnSuccess) {
         showToast('已從 Google Sheets 同步最新資料 ✓');
