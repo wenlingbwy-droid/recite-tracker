@@ -1157,11 +1157,92 @@
       const res = await Store.pullFromCloud();
       if (res.ok) {
         showToast('已從雲端還原背誦進度與紀錄 ✓');
-        renderTodayView();
-        renderBooksAndSettingsView();
+        rerenderCurrentTab();
       } else {
         showToast(`還原失敗：${res.error}`);
       }
+    });
+
+    $('btn-copy-sync-link').addEventListener('click', async () => {
+      const inputUrl = $('setting-gas-url').value.trim();
+      if (inputUrl) Store.updateSettings({ gasUrl: inputUrl });
+      const shareUrl = Store.getShareableSyncUrl();
+      if (!shareUrl) {
+        showToast('請先填入 Google Sheets 同步網址');
+        return;
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(shareUrl);
+          showToast('已複製跨裝置連結！在新裝置開啟即可自動同步 ✓');
+        } else {
+          window.prompt('請複製以下跨裝置快速連結：', shareUrl);
+        }
+      } catch (_) {
+        window.prompt('請複製以下跨裝置快速連結：', shareUrl);
+      }
+    });
+
+    // 點擊頂部同步狀態膠囊：有網址立即同步，沒網址前往設定
+    $('sync-status-pill').addEventListener('click', () => {
+      const url = (Store.getSettings().gasUrl || '').trim();
+      if (!url) {
+        switchTab('tab-books');
+        showToast('請在此填入 Google Sheets 同步網址');
+        return;
+      }
+      runAutoCloudSync(0, { showToastOnSuccess: true });
+    });
+
+    // 桌機鍵盤快捷鍵（僅在非輸入框與今日背誦頁生效）
+    document.addEventListener('keydown', (e) => {
+      if (currentTab !== 'tab-today') return;
+      if (!$('add-modal').classList.contains('hidden')) return;
+      const tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === 'Shift' && currentMask === 'blind') {
+        $('scripture-body').classList.add('peeking');
+        $('btn-blind-peek').classList.add('holding');
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        $('btn-rep-plus').click();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        $('btn-prev-day').click();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        $('btn-next-day').click();
+      } else if (e.key === '1') {
+        currentMask = 'full';
+        renderTodayView();
+      } else if (e.key === '2') {
+        currentMask = 'first';
+        renderTodayView();
+      } else if (e.key === '3') {
+        currentMask = 'blind';
+        renderTodayView();
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'Shift' && currentMask === 'blind') {
+        $('scripture-body').classList.remove('peeking');
+        $('btn-blind-peek').classList.remove('holding');
+      }
+    });
+
+    // 切回分頁或恢復連線時自動檢查雲端同步
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        runAutoCloudSync(60000);
+      }
+    });
+
+    window.addEventListener('online', () => {
+      runAutoCloudSync(0);
     });
 
     // Export / Import
@@ -1210,12 +1291,38 @@
       pill.className = 'sync-pill';
       if (status === 'synced') pill.classList.add('synced');
       if (status === 'syncing') pill.classList.add('syncing');
+      if (status === 'error') pill.classList.add('error');
     });
+  }
+
+  function rerenderCurrentTab() {
+    if (currentTab === 'tab-today') renderTodayView();
+    if (currentTab === 'tab-schedule') renderScheduleView();
+    if (currentTab === 'tab-exam') renderStatsView();
+    if (currentTab === 'tab-books') renderBooksAndSettingsView();
+  }
+
+  async function runAutoCloudSync(minIntervalMs = 0, opts = {}) {
+    const url = (Store.getSettings().gasUrl || '').trim();
+    if (!url) return;
+    const res = await Store.autoSyncFromCloud(minIntervalMs);
+    if (res && res.ok) {
+      rerenderCurrentTab();
+      if (opts.showToastOnSuccess) {
+        showToast('已從 Google Sheets 同步最新資料 ✓');
+      }
+    } else if (opts.showToastOnSuccess && res && res.error) {
+      showToast(`雲端同步失敗：${res.error}`);
+    }
   }
 
   // ==================== Init ====================
   function init() {
     applyThemeAndFont();
+
+    // 若網址列帶有 ?gas=... 自動擷取並儲存同步網址
+    const capturedGasUrl = Store.captureGasUrlFromQuery();
+
     todayScheduleByBook.gl = findTodayScheduleIdForBook('gl');
     todayScheduleByBook.rxl = findTodayScheduleIdForBook('rxl');
     currentScheduleByBook.gl = todayScheduleByBook.gl;
@@ -1225,10 +1332,15 @@
     currentBook = settings.activeBook === 'rxl' ? 'rxl' : 'gl';
 
     const pill = $('sync-status-pill');
-    pill.textContent = settings.gasUrl ? '雲端就緒' : '離線本機';
+    pill.textContent = settings.gasUrl ? '準備同步…' : '離線本機';
 
     bindEvents();
     renderTodayView();
+
+    // 開啟網站若偵測到 Google Sheets 雲端同步網址，自動將雲端資料同步到目前裝置
+    if (settings.gasUrl) {
+      runAutoCloudSync(0, { showToastOnSuccess: Boolean(capturedGasUrl) });
+    }
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});

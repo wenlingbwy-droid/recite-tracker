@@ -111,7 +111,8 @@ button {
 
 /* ==================== App Shell ==================== */
 .app-shell {
-  max-width: 540px;
+  width: 100%;
+  max-width: 600px;
   margin: 0 auto;
   min-height: 100vh;
   min-height: 100dvh;
@@ -121,13 +122,10 @@ button {
   flex-direction: column;
 }
 
-@media (min-width: 580px) {
-  body {
-    background: var(--bg-subtle);
-  }
-  .app-shell {
-    box-shadow: 0 0 40px rgba(43, 36, 30, 0.08);
-  }
+.app-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
 /* ==================== Top Header ==================== */
@@ -187,13 +185,22 @@ button {
 }
 
 .sync-pill {
-  font-size: 11px;
-  font-weight: 500;
-  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 11px;
   border-radius: 999px;
   background: var(--bg-subtle);
   color: var(--ink-secondary);
   border: 1px solid var(--border);
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.sync-pill:hover {
+  opacity: 0.88;
+}
+
+.sync-pill:active {
+  transform: scale(0.95);
 }
 
 .sync-pill.synced {
@@ -205,6 +212,12 @@ button {
 .sync-pill.syncing {
   background: var(--gold-soft);
   color: var(--gold);
+  border-color: transparent;
+}
+
+.sync-pill.error {
+  background: var(--accent-soft);
+  color: var(--accent);
   border-color: transparent;
 }
 
@@ -816,7 +829,7 @@ button {
   transform: translateX(-50%);
   bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
   width: 100%;
-  max-width: 540px;
+  max-width: 600px;
   height: var(--thumb-height);
   padding: 10px 12px;
   background: color-mix(in srgb, var(--surface) 95%, transparent);
@@ -929,21 +942,30 @@ button {
   100% { opacity: 0; transform: translate(-50%, -44px) scale(1.2); }
 }
 
-/* ==================== Bottom Nav ==================== */
+/* ==================== Bottom Nav (Mobile) / Sidebar (Desktop) ==================== */
 .bottom-nav {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
   bottom: 0;
   width: 100%;
-  max-width: 540px;
+  max-width: 600px;
   height: calc(var(--nav-height) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--surface);
   border-top: 1px solid var(--border);
+  z-index: 40;
+}
+
+.nav-items-wrap {
+  width: 100%;
+  height: 100%;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  z-index: 40;
+}
+
+.desktop-shortcuts-box {
+  display: none;
 }
 
 .nav-item {
@@ -1868,4 +1890,276 @@ button {
   padding: 28px 16px;
   color: var(--ink-muted);
   font-size: 13.5px;
+}
+
+.col-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ==========================================================================
+   響應式電腦網頁版佈局（Tablet / Desktop >= 860px）
+   ========================================================================== */
+@media (min-width: 860px) {
+  body {
+    background: var(--bg-subtle);
+  }
+
+  .app-shell {
+    max-width: 1200px;
+    box-shadow: 0 0 48px rgba(43, 36, 30, 0.08);
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+
+  .top-bar {
+    padding: 12px 24px;
+  }
+
+  .brand-title {
+    font-size: 18px;
+  }
+
+  .app-body {
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  /* 左側側邊導覽欄 */
+  .bottom-nav {
+    position: sticky;
+    top: 61px;
+    left: auto;
+    transform: none;
+    bottom: auto;
+    width: auto;
+    max-width: none;
+    height: calc(100vh - 61px);
+    padding: 18px 12px;
+    border-top: none;
+    border-right: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface) 65%, var(--bg));
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    z-index: 20;
+  }
+
+  .nav-items-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    height: auto;
+  }
+
+  .nav-item {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 11px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    color: var(--ink-secondary);
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .nav-item:hover {
+    background: var(--bg-subtle);
+    color: var(--ink);
+  }
+
+  .nav-item.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .nav-icon {
+    font-size: 18px;
+  }
+
+  .nav-text {
+    font-size: 14px;
+  }
+
+  /* 電腦版快捷鍵說明卡 */
+  .desktop-shortcuts-box {
+    display: block;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--ink-secondary);
+  }
+
+  .shortcuts-title {
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+
+  .shortcut-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 5px;
+  }
+
+  .shortcut-row:last-child {
+    margin-bottom: 0;
+  }
+
+  .shortcut-row kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-strong);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .shortcut-row span {
+    margin-left: auto;
+    font-size: 11.5px;
+  }
+
+  /* 主內容區 */
+  .main-content {
+    padding: 22px 26px 36px;
+  }
+
+  /* TAB 1: 今日背誦雙欄排版（左：原文閱讀 / 右：進度＋打卡＋筆記） */
+  .today-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    grid-template-areas:
+      "header   progress"
+      "reader   side";
+    gap: 14px 22px;
+    align-items: start;
+  }
+
+  .today-header-group {
+    grid-area: header;
+  }
+
+  .today-progress-wrap {
+    grid-area: progress;
+  }
+
+  .today-progress-wrap .progress-card {
+    margin-bottom: 0;
+    padding: 16px 16px;
+  }
+
+  .today-reader-wrap {
+    grid-area: reader;
+  }
+
+  .scripture-card {
+    padding: 26px 28px 28px;
+    margin-bottom: 0;
+  }
+
+  .today-side-panel {
+    grid-area: side;
+    position: sticky;
+    top: 78px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* 電腦版打卡列轉為右側卡片操作盤（不蓋住底部） */
+  .thumb-bar {
+    position: static;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    padding: 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    background: var(--surface);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    z-index: auto;
+  }
+
+  .thumb-bar .thumb-main-btn {
+    grid-column: 1 / -1;
+    order: 1;
+    height: 58px;
+  }
+
+  .thumb-bar #btn-rep-minus {
+    order: 2;
+    height: 44px;
+  }
+
+  .thumb-bar #btn-rep-plus5 {
+    order: 3;
+    height: 44px;
+  }
+
+  .thumb-bar #btn-toggle-done {
+    order: 4;
+    height: 44px;
+    flex-direction: row;
+    gap: 5px;
+  }
+
+  .thumb-spacer {
+    display: none;
+  }
+
+  /* TAB 2: 進度表寬版網格 */
+  .schedule-top-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    align-items: stretch;
+    margin-bottom: 14px;
+  }
+
+  .schedule-top-grid .book-switcher,
+  .schedule-top-grid .summary-banner {
+    margin-bottom: 0;
+  }
+
+  .schedule-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .sched-item:hover {
+    border-color: var(--accent);
+  }
+
+  /* TAB 3 & TAB 4: 雙欄網格 */
+  .two-col-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  .modal-backdrop {
+    align-items: center;
+  }
+}
+
+@media (min-width: 1120px) {
+  .today-layout {
+    grid-template-columns: minmax(0, 1fr) 350px;
+  }
 }

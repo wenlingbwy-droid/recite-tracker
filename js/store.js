@@ -9,7 +9,13 @@ window.ReciteStore = (() => {
   let syncTimer = null;
   let pendingScheduleIds = new Set();
   let pendingLogs = [];
+  let lastPullAt = 0;
+  let isPulling = false;
   let onSyncStateChange = () => {};
+
+  function formatTimeHHMM(d = new Date()) {
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
 
   function getLocalDateStr(d = new Date()) {
     const y = d.getFullYear();
@@ -30,6 +36,7 @@ window.ReciteStore = (() => {
       customSchedules: [], // 自訂背誦段落
       booksStatus,
       examRecords: [],     // [{ timestamp, label, limitSec, elapsedSec, deductions, passed }]
+      pendingSync: { scheduleIds: [], logs: [] },
       settings: {
         theme: 'light',
         fontSize: 22,
@@ -60,6 +67,19 @@ window.ReciteStore = (() => {
   }
 
   let state = loadState();
+  // 還原先前離線尚未送出的佇列
+  if (state.pendingSync) {
+    (state.pendingSync.scheduleIds || []).forEach((id) => pendingScheduleIds.add(id));
+    pendingLogs = Array.isArray(state.pendingSync.logs) ? [...state.pendingSync.logs] : [];
+  }
+
+  function persistPendingQueue() {
+    state.pendingSync = {
+      scheduleIds: Array.from(pendingScheduleIds),
+      logs: pendingLogs.slice(-200)
+    };
+    saveLocal();
+  }
 
   function saveLocal() {
     try {
@@ -130,6 +150,7 @@ window.ReciteStore = (() => {
     if (!state.settings.gasUrl) return;
     if (scheduleId) pendingScheduleIds.add(scheduleId);
     if (logEntry) pendingLogs.push(logEntry);
+    persistPendingQueue();
 
     emitSyncState('syncing', '待同步…');
     if (syncTimer) clearTimeout(syncTimer);
@@ -149,6 +170,7 @@ window.ReciteStore = (() => {
     const logsToSend = [...pendingLogs];
     pendingScheduleIds.clear();
     pendingLogs = [];
+    persistPendingQueue();
 
     const schedulesPayload = idsToSend
       .map((id) => {
@@ -173,7 +195,7 @@ window.ReciteStore = (() => {
       .filter(Boolean);
 
     if (schedulesPayload.length === 0 && logsToSend.length === 0) {
-      emitSyncState('synced', '已同步');
+      emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
       return { ok: true };
     }
 
@@ -189,13 +211,13 @@ window.ReciteStore = (() => {
         })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      emitSyncState('synced', '已同步');
+      emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
       return { ok: true };
     } catch (err) {
       console.error('GAS sync failed:', err);
-      // Re-queue so data is never lost
       idsToSend.forEach((id) => pendingScheduleIds.add(id));
       pendingLogs = [...logsToSend, ...pendingLogs];
+      persistPendingQueue();
       emitSyncState('error', '同步待重試');
       return { ok: false, error: err.message };
     }
@@ -235,7 +257,8 @@ window.ReciteStore = (() => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       pendingScheduleIds.clear();
       pendingLogs = [];
-      emitSyncState('synced', '已同步');
+      persistPendingQueue();
+      emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
       return { ok: true };
     } catch (err) {
       emitSyncState('error', '同步失敗');
@@ -243,54 +266,154 @@ window.ReciteStore = (() => {
     }
   }
 
-  async function pullFromCloud() {
+  async function pullFromCloud(options = {}) {
     const url = (state.settings.gasUrl || '').trim();
     if (!url) return { ok: false, error: '尚未設定 GAS 網址' };
-    emitSyncState('syncing', '還原中…');
+    if (isPulling) return { ok: false, reason: 'already_pulling' };
+
+    isPulling = true;
+    emitSyncState('syncing', options.isAuto ? '雲端同步中…' : '還原中…');
     try {
-      const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}action=pull`);
+      const sep = url.includes('?') ? '&' : '?';
+      const res = await fetch(`${url}${sep}action=pull&_t=${Date.now()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (data && data.ok === false) {
+        throw new Error(data.error || '雲端回傳錯誤');
+      }
+
+      let updatedCount = 0;
       if (Array.isArray(data.schedules)) {
+        const existingCustomIds = new Set((state.customSchedules || []).map((c) => c.id));
+        const builtInIds = new Set([
+          ...window.ReciteData.DEFAULT_SCHEDULES.map((s) => s.id),
+          ...(window.ReciteDataRXL ? window.ReciteDataRXL.SCHEDULES.map((s) => s.id) : [])
+        ]);
+
         data.schedules.forEach((row) => {
           if (!row.id) return;
-          state.progress[row.id] = {
+          const rowId = String(row.id);
+
+          // 若雲端有自訂背誦段落且本機尚未建立，一併還原
+          if (!builtInIds.has(rowId) && !existingCustomIds.has(rowId) && row.content) {
+            const rawDate = String(row.target_date || '').slice(0, 10) || getLocalDateStr();
+            const d = new Date(`${rawDate}T00:00:00`);
+            const wk = ['日', '一', '二', '三', '四', '五', '六'];
+            const date_label = isNaN(d.getTime())
+              ? rawDate
+              : `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}（${wk[d.getDay()]}）`;
+            state.customSchedules.push({
+              id: rowId,
+              bookId: 'custom',
+              book: String(row.book || '自訂書目'),
+              section: String(row.section || '自訂段落'),
+              stage: 99,
+              target_date: rawDate,
+              date_label,
+              week_key: `CUSTOM-${rawDate.slice(0, 7)}`,
+              type: String(row.type || '自訂進度'),
+              char_count: Number(row.char_count || 0),
+              target_reps: Number(row.target_reps || 10),
+              content: String(row.content),
+              isCustom: true
+            });
+            existingCustomIds.add(rowId);
+          }
+
+          // 若該筆仍有本機離線待送變更，不覆蓋本機
+          if (pendingScheduleIds.has(rowId)) return;
+
+          state.progress[rowId] = {
             total_reps: Number(row.total_reps || 0),
             is_done: row.is_done === true || row.is_done === 'TRUE' || row.is_done === 'true',
             is_weak: row.is_weak === true || row.is_weak === 'TRUE' || row.is_weak === 'true',
-            note: row.note || '',
+            note: row.note ? String(row.note) : '',
             updated_at: new Date().toISOString()
           };
+          updatedCount++;
         });
       }
+
       if (Array.isArray(data.logs) && data.logs.length > 0) {
         const existingIds = new Set(state.logs.map((l) => l.id || l.timestamp));
         data.logs.forEach((row) => {
-          const key = row.id || row.timestamp;
-          if (!existingIds.has(key)) {
-            const sched = getScheduleById(row.schedule_id);
-            state.logs.push({
-              id: key,
-              timestamp: row.timestamp,
-              date: String(row.timestamp || '').slice(0, 10) || getLocalDateStr(),
-              schedule_id: row.schedule_id,
-              label: sched ? `${sched.date_label} ${sched.section}` : row.schedule_id,
-              delta: Number(row.delta || 1),
-              mode: row.mode || '看書讀',
-              chars: sched ? sched.char_count : 0,
-              note: row.note || ''
-            });
-          }
+          const ts = row.timestamp ? new Date(row.timestamp) : null;
+          const isoTs = ts && !isNaN(ts.getTime()) ? ts.toISOString() : String(row.timestamp || '');
+          const key = String(row.id || isoTs);
+          if (!key || existingIds.has(key)) return;
+          existingIds.add(key);
+          const sched = getScheduleById(String(row.schedule_id || ''));
+          state.logs.push({
+            id: key,
+            timestamp: isoTs,
+            date: ts && !isNaN(ts.getTime()) ? getLocalDateStr(ts) : isoTs.slice(0, 10) || getLocalDateStr(),
+            schedule_id: String(row.schedule_id || ''),
+            label: sched ? `${sched.date_label}・${sched.section}` : String(row.schedule_id || ''),
+            delta: Number(row.delta || 1),
+            mode: String(row.mode || '看書讀'),
+            chars: sched ? sched.char_count : 0,
+            note: row.note ? String(row.note) : ''
+          });
         });
         state.logs.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
       }
+
+      lastPullAt = Date.now();
       saveLocal();
-      emitSyncState('synced', '已還原');
-      return { ok: true };
+      emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
+      return { ok: true, updatedCount };
     } catch (err) {
-      emitSyncState('error', '還原失敗');
+      console.error('GAS pull failed:', err);
+      emitSyncState('error', options.isAuto ? '雲端離線' : '還原失敗');
       return { ok: false, error: err.message };
+    } finally {
+      isPulling = false;
     }
+  }
+
+  /**
+   * 啟動或切回頁面時自動同步：先送出離線未同步佇列，再從雲端拉取最新進度
+   */
+  async function autoSyncFromCloud(minIntervalMs = 0) {
+    const url = (state.settings.gasUrl || '').trim();
+    if (!url) return { ok: false, reason: 'no_url' };
+    if (minIntervalMs > 0 && Date.now() - lastPullAt < minIntervalMs) {
+      return { ok: false, reason: 'fresh' };
+    }
+    if (syncTimer) {
+      // 有正在進行的本機輸入防抖，先不打斷
+      return { ok: false, reason: 'local_busy' };
+    }
+    if (pendingScheduleIds.size > 0 || pendingLogs.length > 0) {
+      await flushCloudSync();
+    }
+    return pullFromCloud({ isAuto: true });
+  }
+
+  /**
+   * 若網址列帶有 ?gas=... 參數，自動擷取並儲存 Google Sheets 同步網址
+   */
+  function captureGasUrlFromQuery() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const gasParam = (params.get('gas') || '').trim();
+      if (gasParam && /^https:\/\/script\.google\.com\//i.test(gasParam)) {
+        updateSettings({ gasUrl: gasParam });
+        params.delete('gas');
+        const cleanQuery = params.toString();
+        const cleanUrl = `${window.location.pathname}${cleanQuery ? '?' + cleanQuery : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', cleanUrl);
+        return gasParam;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function getShareableSyncUrl() {
+    const gasUrl = (state.settings.gasUrl || '').trim();
+    if (!gasUrl) return '';
+    const base = `${window.location.origin}${window.location.pathname}`;
+    return `${base}?gas=${encodeURIComponent(gasUrl)}`;
   }
 
   function recordRep(scheduleId, delta, modeLabel) {
@@ -593,6 +716,9 @@ window.ReciteStore = (() => {
     setSyncListener,
     syncAllToCloud,
     pullFromCloud,
+    autoSyncFromCloud,
+    captureGasUrlFromQuery,
+    getShareableSyncUrl,
     recordRep,
     toggleDone,
     toggleWeak,
