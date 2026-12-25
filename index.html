@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=1.5" />
+  <link rel="stylesheet" href="./css/style.css?v=1.6" />
 </head>
 <body>
   <div class="app-shell">
@@ -43,6 +43,10 @@
           <button class="nav-item active" data-tab="tab-today" type="button">
             <span class="nav-icon">📖</span>
             <span class="nav-text">今日背誦</span>
+          </button>
+          <button class="nav-item" data-tab="tab-chant" type="button">
+            <span class="nav-icon">🙏</span>
+            <span class="nav-text">常用隨誦</span>
           </button>
           <button class="nav-item" data-tab="tab-schedule" type="button">
             <span class="nav-icon">📅</span>
@@ -190,6 +194,98 @@
           </div>
 
           <!-- 手機版底部預留給拇指打卡列的空間 -->
+          <div class="thumb-spacer"></div>
+        </section>
+
+        <!-- ==================== TAB 1.5: 常用隨誦（已熟背隨時複習） ==================== -->
+        <section class="tab-panel" id="tab-chant" aria-label="常用隨誦">
+          <div class="chant-picker-header">
+            <div>
+              <h2 class="chant-section-title">常用隨誦全文</h2>
+              <p class="chant-section-sub">已背熟經典・不排日期・隨時複習並累計誦讀次數</p>
+            </div>
+            <button class="add-passage-btn" id="btn-open-add-chant" type="button">+ 新增隨誦</button>
+          </div>
+
+          <!-- 書目選擇卡片網格 -->
+          <div class="chant-grid" id="chant-grid" role="tablist" aria-label="選擇常用隨誦書目"></div>
+
+          <!-- 閱讀與計次雙欄佈局 -->
+          <div class="chant-layout">
+            <div class="chant-reader-wrap">
+              <div class="chant-doc-header">
+                <div class="chant-doc-title-row">
+                  <h3 class="chant-doc-title" id="chant-doc-title">修心八偈（新譯版）</h3>
+                  <span class="badge badge-section" id="chant-doc-chars">224 字</span>
+                </div>
+                <div class="toolbar-row" style="margin-bottom: 0;">
+                  <div class="mask-tabs" id="chant-mask-tabs" role="tablist" aria-label="隨誦遮罩模式">
+                    <button class="mask-btn active" data-mask="full" type="button">全文</button>
+                    <button class="mask-btn" data-mask="first" type="button">首字提示</button>
+                    <button class="mask-btn" data-mask="blind" type="button">全盲背</button>
+                  </div>
+                  <div class="font-controls" aria-label="字體大小">
+                    <button class="mini-btn" id="btn-chant-font-dec" type="button" title="縮小字體">A-</button>
+                    <button class="mini-btn" id="btn-chant-font-inc" type="button" title="放大字體">A+</button>
+                  </div>
+                </div>
+              </div>
+
+              <article class="scripture-card" id="chant-scripture-card">
+                <div class="scripture-hint hidden" id="chant-mask-hint"></div>
+                <div class="scripture-body" id="chant-scripture-body"></div>
+                <div class="blind-peek-bar hidden" id="chant-blind-peek-bar">
+                  <button class="peek-hold-btn" id="btn-chant-blind-peek" type="button">長按此處或內文偷看原文（電腦可按住 Shift）</button>
+                </div>
+              </article>
+            </div>
+
+            <div class="chant-side-panel">
+              <!-- 誦讀次數統計卡 -->
+              <div class="card chant-stats-card">
+                <div class="chant-stats-row">
+                  <div class="chant-stat-box">
+                    <span class="chant-stat-num" id="chant-today-reps">0</span>
+                    <span class="chant-stat-lbl">今日已誦（遍）</span>
+                  </div>
+                  <div class="summary-divider"></div>
+                  <div class="chant-stat-box">
+                    <span class="chant-stat-num accent" id="chant-total-reps">0</span>
+                    <span class="chant-stat-lbl">累計總誦（遍）</span>
+                  </div>
+                </div>
+                <div class="chant-last-row">
+                  <span>最近誦讀：<strong id="chant-last-time">尚未紀錄</strong></span>
+                  <span class="done-chip">✓ 已熟背</span>
+                </div>
+              </div>
+
+              <!-- 隨誦計次操作列（手機固定於底部拇指區，電腦停駐右側欄） -->
+              <div class="thumb-bar chant-thumb-bar" id="chant-thumb-bar" aria-label="隨誦計次操作列">
+                <button class="thumb-sub-btn" id="btn-chant-minus" type="button" aria-label="減少一次" title="修正 -1">−1</button>
+                <button class="thumb-main-btn" id="btn-chant-plus" type="button">
+                  <span class="thumb-main-plus">+1 遍</span>
+                  <span class="thumb-main-meta" id="chant-mode-meta">看書讀・累計 0 遍</span>
+                </button>
+                <button class="thumb-sub-btn accent-tint" id="btn-chant-plus5" type="button" aria-label="一次加五遍" title="批次 +5">+5</button>
+              </div>
+
+              <!-- 隨誦心得／易錯筆記 -->
+              <div class="note-card">
+                <div class="note-header">
+                  <span class="setting-label" style="font-size: 13px;">誦讀筆記／易忘句備註</span>
+                  <span class="note-saved-tip" id="chant-note-saved-tip"></span>
+                </div>
+                <textarea
+                  id="chant-note-input"
+                  class="note-input"
+                  rows="3"
+                  placeholder="可記錄易唸錯的佛號、句讀或觀想提醒（會自動同步至雲端）…"
+                ></textarea>
+              </div>
+            </div>
+          </div>
+
           <div class="thumb-spacer"></div>
         </section>
 
@@ -438,12 +534,16 @@
           <label for="new-book">書目名稱</label>
           <input type="text" id="new-book" class="text-input" placeholder="例如：心經、修心八偈、三十五佛懺" required />
         </div>
+        <label class="chant-check-row">
+          <input type="checkbox" id="new-is-chant" />
+          <span>加入「常用隨誦」（已熟背、不排日期、隨時複習計次）</span>
+        </label>
         <div class="form-row-2">
           <div class="form-field">
-            <label for="new-section">分段 / 篇名</label>
-            <input type="text" id="new-section" class="text-input" placeholder="例如：全篇" required />
+            <label for="new-section">分段 / 篇名（選填）</label>
+            <input type="text" id="new-section" class="text-input" placeholder="例如：全篇、新譯版" />
           </div>
-          <div class="form-field">
+          <div class="form-field" id="new-date-field">
             <label for="new-date">預定日期</label>
             <input type="date" id="new-date" class="text-input" required />
           </div>
@@ -463,10 +563,11 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=1.5"></script>
-  <script src="./js/data_rxl.js?v=1.5"></script>
-  <script src="./js/mask.js?v=1.5"></script>
-  <script src="./js/store.js?v=1.5"></script>
-  <script src="./js/app.js?v=1.5"></script>
+  <script src="./js/data.js?v=1.6"></script>
+  <script src="./js/data_rxl.js?v=1.6"></script>
+  <script src="./js/data_chants.js?v=1.6"></script>
+  <script src="./js/mask.js?v=1.6"></script>
+  <script src="./js/store.js?v=1.6"></script>
+  <script src="./js/app.js?v=1.6"></script>
 </body>
 </html>

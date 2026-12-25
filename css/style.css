@@ -976,7 +976,7 @@ button {
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
 }
 
 .desktop-shortcuts-box {
@@ -1912,6 +1912,223 @@ button {
   flex-direction: column;
 }
 
+/* ==================== 常用隨誦（TAB: tab-chant） ==================== */
+.chant-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.chant-section-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.chant-section-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.chant-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.chant-card {
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.chant-card:active {
+  transform: scale(0.98);
+}
+
+.chant-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--surface) 82%, var(--accent-soft));
+  box-shadow: 0 3px 12px rgba(169, 68, 50, 0.12);
+}
+
+.chant-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.chant-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chant-card.active .chant-card-title {
+  color: var(--accent);
+}
+
+.chant-card-reps {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.chant-card.active .chant-card-reps,
+.chant-card-reps.has-reps {
+  background: var(--sage-soft);
+  color: var(--sage);
+}
+
+.chant-card-meta {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.chant-doc-header {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.chant-doc-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chant-doc-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+}
+
+.chant-subheading {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--bg-subtle);
+  padding: 5px 10px;
+  border-radius: 8px;
+  margin: 18px 0 10px;
+  letter-spacing: 0.04em;
+}
+
+.chant-subheading:first-child {
+  margin-top: 0;
+}
+
+.chant-para {
+  margin: 0 0 14px;
+}
+
+.chant-para:last-child {
+  margin-bottom: 0;
+}
+
+.chant-stats-card {
+  padding: 13px 14px;
+  margin-top: 12px;
+}
+
+.chant-stats-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  margin-bottom: 10px;
+}
+
+.chant-stat-box {
+  text-align: center;
+  flex: 1;
+}
+
+.chant-stat-num {
+  display: block;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.chant-stat-num.accent {
+  color: var(--accent);
+}
+
+.chant-stat-lbl {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.chant-last-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.chant-thumb-bar {
+  grid-template-columns: 52px 1fr 56px;
+}
+
+.chant-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.book-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.book-jump-btn {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 /* ==========================================================================
    響應式電腦網頁版佈局（Tablet / Desktop >= 860px）
    ========================================================================== */
@@ -2130,6 +2347,52 @@ button {
     height: 44px;
     flex-direction: row;
     gap: 5px;
+  }
+
+  /* 常用隨誦電腦版雙欄排版 */
+  .chant-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .chant-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    gap: 22px;
+    align-items: start;
+  }
+
+  .chant-side-panel {
+    position: sticky;
+    top: 78px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .chant-stats-card {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  .chant-thumb-bar {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .chant-thumb-bar .thumb-main-btn {
+    grid-column: 1 / -1;
+    order: 1;
+    height: 58px;
+  }
+
+  .chant-thumb-bar #btn-chant-minus {
+    order: 2;
+    height: 44px;
+  }
+
+  .chant-thumb-bar #btn-chant-plus5 {
+    order: 3;
+    height: 44px;
   }
 
   .thumb-spacer {

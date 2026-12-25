@@ -1,15 +1,16 @@
-const CACHE_NAME = 'recite-tracker-v1.5';
+const CACHE_NAME = 'recite-tracker-v1.6';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icons/icon.svg',
-  './css/style.css?v=1.5',
-  './js/data.js?v=1.5',
-  './js/data_rxl.js?v=1.5',
-  './js/mask.js?v=1.5',
-  './js/store.js?v=1.5',
-  './js/app.js?v=1.5'
+  './css/style.css?v=1.6',
+  './js/data.js?v=1.6',
+  './js/data_rxl.js?v=1.6',
+  './js/data_chants.js?v=1.6',
+  './js/mask.js?v=1.6',
+  './js/store.js?v=1.6',
+  './js/app.js?v=1.6'
 ];
 
 self.addEventListener('install', (event) => {
@@ -30,7 +31,7 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-First：有網路時優先抓最新版（避免網頁版吃到舊 JS 快取），離線時自動回退快取
+// Network-First：有網路時優先抓最新版，離線時自動回退快取
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || !request.url.startsWith(self.location.origin)) {

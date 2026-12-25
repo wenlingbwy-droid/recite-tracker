@@ -8,7 +8,7 @@
   const Data = window.ReciteData;
   const DataRXL = window.ReciteDataRXL;
 
-  const APP_VERSION = 'v1.5';
+  const APP_VERSION = 'v1.6';
 
   // UI 狀態
   let currentTab = 'tab-today';
@@ -22,6 +22,11 @@
   const filterByBook = { gl: 'all', rxl: 'all' };
   let randomDrillRanges = null;
   let noteSaveTimer = null;
+
+  // 常用隨誦狀態
+  let currentChantId = 'CHANT-01';
+  let currentChantMask = 'full'; // 'full' | 'first' | 'blind'
+  let chantNoteSaveTimer = null;
 
   // 月曆狀態
   const nowDate = new Date();
@@ -752,6 +757,93 @@
     }
   }
 
+  // ==================== Render TAB: 常用隨誦 ====================
+  function renderChantView() {
+    const chants = Store.getSchedulesByBook('chant');
+    if (chants.length === 0) return;
+
+    const current = chants.find((c) => c.id === currentChantId) || chants[0];
+    currentChantId = current.id;
+
+    // 1. 書目選擇卡片網格
+    $('chant-grid').innerHTML = chants
+      .map((c) => {
+        const p = Store.getProgress(c.id);
+        const todayReps = Store.getTodayRepsForSchedule(c.id);
+        const active = c.id === current.id;
+        const repBadge =
+          todayReps > 0
+            ? `今日 +${todayReps}・共 ${p.total_reps} 遍`
+            : `累計 ${p.total_reps} 遍`;
+        return `
+          <button class="chant-card ${active ? 'active' : ''}" data-chant-id="${c.id}" type="button" role="tab">
+            <div class="chant-card-top">
+              <span class="chant-card-title">${Mask.escapeHtml(c.shortTitle || c.section)}</span>
+              <span class="chant-card-reps ${p.total_reps > 0 ? 'has-reps' : ''}">${repBadge}</span>
+            </div>
+            <div class="chant-card-meta">${Mask.escapeHtml(c.subtitle || '')}${c.subtitle ? ' ・ ' : ''}${c.char_count.toLocaleString()} 字</div>
+          </button>
+        `;
+      })
+      .join('');
+
+    // 2. 閱讀標題與遮罩狀態
+    $('chant-doc-title').textContent = current.section;
+    $('chant-doc-chars').textContent = `${current.char_count.toLocaleString()} 字`;
+
+    document.querySelectorAll('#chant-mask-tabs .mask-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mask === currentChantMask);
+    });
+
+    const hintEl = $('chant-mask-hint');
+    if (currentChantMask === 'first') {
+      hintEl.textContent = '首字提示：點擊灰底色塊可逐句偷看或隱藏';
+      hintEl.classList.remove('hidden');
+    } else if (currentChantMask === 'blind') {
+      hintEl.textContent = '全盲背模式：長按卡片或下方按鈕偷看（電腦可按住 Shift）';
+      hintEl.classList.remove('hidden');
+    } else {
+      hintEl.classList.add('hidden');
+    }
+
+    // 3. 渲染完整段落（含小標與詩偈斷行）
+    const blocks = Array.isArray(current.blocks) && current.blocks.length > 0
+      ? current.blocks
+      : [{ paragraphs: String(current.content || '').split(/\n{2,}/) }];
+
+    const bodyHtml = blocks
+      .map((blk) => {
+        const headingHtml = blk.heading
+          ? `<div class="chant-subheading">${Mask.escapeHtml(blk.heading)}</div>`
+          : '';
+        const parasHtml = (blk.paragraphs || [])
+          .map((para) => `<p class="chant-para">${Mask.renderPassage(para, currentChantMask)}</p>`)
+          .join('');
+        return headingHtml + parasHtml;
+      })
+      .join('');
+
+    const bodyEl = $('chant-scripture-body');
+    bodyEl.innerHTML = bodyHtml;
+    bodyEl.classList.toggle('blind-active', currentChantMask === 'blind');
+    bodyEl.classList.remove('peeking');
+    $('chant-blind-peek-bar').classList.toggle('hidden', currentChantMask !== 'blind');
+
+    // 4. 統計、底部操作列與筆記
+    const prog = Store.getProgress(current.id);
+    const todayReps = Store.getTodayRepsForSchedule(current.id);
+    $('chant-today-reps').textContent = todayReps;
+    $('chant-total-reps').textContent = prog.total_reps.toLocaleString();
+    $('chant-last-time').textContent = Store.getLastRecitedLabel(current.id);
+    $('chant-mode-meta').textContent = `${Mask.getModeLabel(currentChantMask)}・累計 ${prog.total_reps} 遍`;
+
+    const noteInput = $('chant-note-input');
+    if (noteInput.value !== prog.note) {
+      noteInput.value = prog.note;
+    }
+    $('chant-note-saved-tip').textContent = '';
+  }
+
   // ==================== Render TAB 4: 書目與設定 ====================
   function renderBooksAndSettingsView() {
     const statusLabels = { todo: '未開始', doing: '背誦中', done: '已熟背' };
@@ -762,15 +854,24 @@
       const st = Store.getBookEffectiveStatus(book);
       totalChars += book.chars;
       if (st === 'done') masteredChars += book.chars;
+      const chantReps = book.linkedChantId ? Store.getProgress(book.linkedChantId).total_reps : 0;
+      const extraMeta = book.linkedSection
+        ? ' ・ 自動同步進度表'
+        : book.linkedChantId
+        ? ` ・ 已隨誦 ${chantReps} 遍`
+        : '';
       return `
         <div class="book-row">
           <div class="book-info">
             <div class="book-name">${Mask.escapeHtml(book.name)}</div>
-            <div class="book-meta">${Mask.escapeHtml(book.category)} ・ ${book.chars.toLocaleString()} 字${book.linkedSection ? ' ・ 自動同步進度表' : ''}</div>
+            <div class="book-meta">${Mask.escapeHtml(book.category)} ・ ${book.chars.toLocaleString()} 字${extraMeta}</div>
           </div>
-          <button class="book-status-btn ${st}" data-book-id="${book.id}" type="button" ${book.linkedSection ? 'title="依進度表自動計算，亦可手動點選"' : ''}>
-            ${statusLabels[st]}
-          </button>
+          <div class="book-actions-group">
+            ${book.linkedChantId ? `<button class="book-jump-btn" data-jump-chant="${book.linkedChantId}" type="button">去複習 ›</button>` : ''}
+            <button class="book-status-btn ${st}" data-book-id="${book.id}" type="button" ${book.linkedSection ? 'title="依進度表自動計算，亦可手動點選"' : ''}>
+              ${statusLabels[st]}
+            </button>
+          </div>
         </div>
       `;
     }).join('');
@@ -811,8 +912,10 @@
       btn.classList.toggle('active', btn.dataset.tab === tabId);
     });
     $('thumb-bar').classList.toggle('hidden', tabId !== 'tab-today');
+    $('chant-thumb-bar').classList.toggle('hidden', tabId !== 'tab-chant');
 
     if (tabId === 'tab-today') renderTodayView();
+    if (tabId === 'tab-chant') renderChantView();
     if (tabId === 'tab-schedule') renderScheduleView();
     if (tabId === 'tab-exam') renderStatsView();
     if (tabId === 'tab-books') renderBooksAndSettingsView();
@@ -1004,16 +1107,94 @@
       switchTab('tab-today');
     });
 
-    // Add Custom Passage Modal
-    const openAddModal = () => {
+    // ==================== 常用隨誦事件 ====================
+    $('chant-grid').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-chant-id]');
+      if (!card) return;
+      currentChantId = card.dataset.chantId;
+      triggerHaptic(8);
+      renderChantView();
+    });
+
+    document.querySelectorAll('#chant-mask-tabs .mask-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentChantMask = btn.dataset.mask;
+        renderChantView();
+      });
+    });
+
+    $('btn-chant-font-dec').addEventListener('click', () => $('btn-font-dec').click());
+    $('btn-chant-font-inc').addEventListener('click', () => $('btn-font-inc').click());
+
+    $('chant-scripture-body').addEventListener('click', (e) => {
+      const target = e.target.closest('.mask-hidden');
+      if (target) {
+        target.classList.toggle('revealed');
+        triggerHaptic(8);
+      }
+    });
+
+    const startChantPeek = (e) => {
+      if (currentChantMask !== 'blind') return;
+      if (e.target.closest('button') && e.target.id !== 'btn-chant-blind-peek') return;
+      $('chant-scripture-body').classList.add('peeking');
+      $('btn-chant-blind-peek').classList.add('holding');
+    };
+    const stopChantPeek = () => {
+      $('chant-scripture-body').classList.remove('peeking');
+      $('btn-chant-blind-peek').classList.remove('holding');
+    };
+    const chantCard = $('chant-scripture-card');
+    chantCard.addEventListener('pointerdown', startChantPeek);
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => {
+      chantCard.addEventListener(ev, stopChantPeek);
+      window.addEventListener(ev, stopChantPeek);
+    });
+
+    const handleChantRep = (delta, btnEl) => {
+      const modeLabel = Mask.getModeLabel(currentChantMask);
+      const res = Store.recordRep(currentChantId, delta, modeLabel);
+      if (!res) return;
+      triggerHaptic(delta > 0 ? 16 : 8);
+      if (delta > 0) {
+        spawnFloatPlus(`+${delta}`, btnEl);
+      }
+      renderChantView();
+    };
+    $('btn-chant-plus').addEventListener('click', (e) => handleChantRep(1, e.currentTarget));
+    $('btn-chant-plus5').addEventListener('click', (e) => handleChantRep(5, e.currentTarget));
+    $('btn-chant-minus').addEventListener('click', (e) => handleChantRep(-1, e.currentTarget));
+
+    $('chant-note-input').addEventListener('input', (e) => {
+      const val = e.target.value;
+      $('chant-note-saved-tip').textContent = '儲存中…';
+      if (chantNoteSaveTimer) clearTimeout(chantNoteSaveTimer);
+      chantNoteSaveTimer = setTimeout(() => {
+        Store.saveNote(currentChantId, val);
+        $('chant-note-saved-tip').textContent = '✓ 已儲存';
+      }, 450);
+    });
+
+    // Add Custom Passage / Chant Modal
+    const syncAddModalChantMode = () => {
+      const isChant = $('new-is-chant').checked;
+      $('new-date-field').classList.toggle('hidden', isChant);
+      $('new-date').required = !isChant;
+      $('add-modal-title').textContent = isChant ? '新增常用隨誦全文' : '新增自訂背誦段落';
+    };
+    const openAddModal = (asChant = false) => {
       $('new-date').value = Store.getLocalDateStr();
+      $('new-is-chant').checked = Boolean(asChant);
+      syncAddModalChantMode();
       $('add-modal').classList.remove('hidden');
     };
     const closeAddModal = () => {
       $('add-modal').classList.add('hidden');
       $('add-passage-form').reset();
     };
-    $('btn-open-add-modal').addEventListener('click', openAddModal);
+    $('new-is-chant').addEventListener('change', syncAddModalChantMode);
+    $('btn-open-add-modal').addEventListener('click', () => openAddModal(false));
+    $('btn-open-add-chant').addEventListener('click', () => openAddModal(true));
     $('btn-close-add-modal').addEventListener('click', closeAddModal);
     $('btn-cancel-add').addEventListener('click', closeAddModal);
     $('add-modal').addEventListener('click', (e) => {
@@ -1022,18 +1203,25 @@
 
     $('add-passage-form').addEventListener('submit', (e) => {
       e.preventDefault();
+      const isChant = $('new-is-chant').checked;
       const item = Store.addCustomSchedule({
         book: $('new-book').value,
         section: $('new-section').value,
         target_date: $('new-date').value,
-        content: $('new-content').value
+        content: $('new-content').value,
+        isChant
       });
       closeAddModal();
-      showToast(`已新增「${item.book}・${item.section}」（${item.char_count} 字）`);
-      currentBook = 'gl';
-      setCurrentScheduleId(item.id);
-      currentScope = 'day';
-      switchTab('tab-today');
+      showToast(`已新增「${item.section}」（${item.char_count} 字）`);
+      if (isChant) {
+        currentChantId = item.id;
+        switchTab('tab-chant');
+      } else {
+        currentBook = 'gl';
+        setCurrentScheduleId(item.id);
+        currentScope = 'day';
+        switchTab('tab-today');
+      }
     });
 
     // Tab 3: Exam Timer
@@ -1161,8 +1349,14 @@
       detail.classList.remove('hidden');
     });
 
-    // Tab 4: Books status toggle
+    // Tab 4: Books status toggle & jump to chant
     $('books-list').addEventListener('click', (e) => {
+      const jumpBtn = e.target.closest('[data-jump-chant]');
+      if (jumpBtn) {
+        currentChantId = jumpBtn.dataset.jumpChant;
+        switchTab('tab-chant');
+        return;
+      }
       const btn = e.target.closest('[data-book-id]');
       if (!btn) return;
       Store.cycleBookStatus(btn.dataset.bookId);
@@ -1237,12 +1431,34 @@
       runAutoCloudSync(0, { showToastOnSuccess: true });
     });
 
-    // 桌機鍵盤快捷鍵（僅在非輸入框與今日背誦頁生效）
+    // 桌機鍵盤快捷鍵（僅在非輸入框與今日背誦／常用隨誦頁生效）
     document.addEventListener('keydown', (e) => {
-      if (currentTab !== 'tab-today') return;
+      if (currentTab !== 'tab-today' && currentTab !== 'tab-chant') return;
       if (!$('add-modal').classList.contains('hidden')) return;
       const tag = (document.activeElement && document.activeElement.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (currentTab === 'tab-chant') {
+        if (e.key === 'Shift' && currentChantMask === 'blind') {
+          $('chant-scripture-body').classList.add('peeking');
+          $('btn-chant-blind-peek').classList.add('holding');
+          return;
+        }
+        if (e.code === 'Space') {
+          e.preventDefault();
+          $('btn-chant-plus').click();
+        } else if (e.key === '1') {
+          currentChantMask = 'full';
+          renderChantView();
+        } else if (e.key === '2') {
+          currentChantMask = 'first';
+          renderChantView();
+        } else if (e.key === '3') {
+          currentChantMask = 'blind';
+          renderChantView();
+        }
+        return;
+      }
 
       if (e.key === 'Shift' && currentMask === 'blind') {
         $('scripture-body').classList.add('peeking');
@@ -1274,6 +1490,10 @@
       if (e.key === 'Shift' && currentMask === 'blind') {
         $('scripture-body').classList.remove('peeking');
         $('btn-blind-peek').classList.remove('holding');
+      }
+      if (e.key === 'Shift' && currentChantMask === 'blind') {
+        $('chant-scripture-body').classList.remove('peeking');
+        $('btn-chant-blind-peek').classList.remove('holding');
       }
     });
 
@@ -1340,6 +1560,7 @@
 
   function rerenderCurrentTab() {
     if (currentTab === 'tab-today') renderTodayView();
+    if (currentTab === 'tab-chant') renderChantView();
     if (currentTab === 'tab-schedule') renderScheduleView();
     if (currentTab === 'tab-exam') renderStatsView();
     if (currentTab === 'tab-books') renderBooksAndSettingsView();
@@ -1386,6 +1607,7 @@
     pill.textContent = settings.gasUrl ? '準備同步…' : '離線本機';
 
     bindEvents();
+    $('chant-thumb-bar').classList.add('hidden');
     renderTodayView();
 
     // 開啟網站若偵測到 Google Sheets 雲端同步網址，自動將雲端資料同步到目前裝置

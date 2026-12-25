@@ -92,15 +92,19 @@ window.ReciteStore = (() => {
   function getAllSchedules() {
     const glItems = window.ReciteData.DEFAULT_SCHEDULES.map((s) => ({ bookId: 'gl', ...s }));
     const rxlItems = window.ReciteDataRXL ? window.ReciteDataRXL.SCHEDULES : [];
+    const chantItems = window.ReciteDataChants ? window.ReciteDataChants.CHANTS : [];
     const customItems = (state.customSchedules || []).map((s) => ({ bookId: s.bookId || 'custom', ...s }));
-    return [...glItems, ...rxlItems, ...customItems];
+    return [...glItems, ...rxlItems, ...chantItems, ...customItems];
   }
 
   function getSchedulesByBook(bookId) {
     const all = getAllSchedules();
     if (!bookId || bookId === 'all') return all;
     if (bookId === 'gl') {
-      return all.filter((s) => s.bookId === 'gl' || s.isCustom);
+      return all.filter((s) => s.bookId === 'gl' || (s.isCustom && s.bookId !== 'chant'));
+    }
+    if (bookId === 'chant') {
+      return all.filter((s) => s.bookId === 'chant');
     }
     return all.filter((s) => s.bookId === bookId);
   }
@@ -287,7 +291,8 @@ window.ReciteStore = (() => {
         const existingCustomIds = new Set((state.customSchedules || []).map((c) => c.id));
         const builtInIds = new Set([
           ...window.ReciteData.DEFAULT_SCHEDULES.map((s) => s.id),
-          ...(window.ReciteDataRXL ? window.ReciteDataRXL.SCHEDULES.map((s) => s.id) : [])
+          ...(window.ReciteDataRXL ? window.ReciteDataRXL.SCHEDULES.map((s) => s.id) : []),
+          ...(window.ReciteDataChants ? window.ReciteDataChants.CHANTS.map((s) => s.id) : [])
         ]);
 
         data.schedules.forEach((row) => {
@@ -296,25 +301,31 @@ window.ReciteStore = (() => {
 
           // 若雲端有自訂背誦段落且本機尚未建立，一併還原
           if (!builtInIds.has(rowId) && !existingCustomIds.has(rowId) && row.content) {
-            const rawDate = String(row.target_date || '').slice(0, 10) || getLocalDateStr();
-            const d = new Date(`${rawDate}T00:00:00`);
+            const isChantRow = String(row.type || '') === '隨時複習' || String(row.book || '') === '常用隨誦';
+            const rawDate = isChantRow ? '' : (String(row.target_date || '').slice(0, 10) || getLocalDateStr());
+            const d = rawDate ? new Date(`${rawDate}T00:00:00`) : null;
             const wk = ['日', '一', '二', '三', '四', '五', '六'];
-            const date_label = isNaN(d.getTime())
-              ? rawDate
-              : `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}（${wk[d.getDay()]}）`;
+            const date_label = isChantRow
+              ? '隨時複習'
+              : (d && !isNaN(d.getTime())
+                ? `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}（${wk[d.getDay()]}）`
+                : rawDate);
             state.customSchedules.push({
               id: rowId,
-              bookId: 'custom',
-              book: String(row.book || '自訂書目'),
+              bookId: isChantRow ? 'chant' : 'custom',
+              book: String(row.book || (isChantRow ? '常用隨誦' : '自訂書目')),
               section: String(row.section || '自訂段落'),
+              shortTitle: String(row.section || row.book || '自訂隨誦'),
+              subtitle: isChantRow ? '自訂全文' : '',
               stage: 99,
               target_date: rawDate,
               date_label,
-              week_key: `CUSTOM-${rawDate.slice(0, 7)}`,
-              type: String(row.type || '自訂進度'),
+              week_key: isChantRow ? 'CHANT' : `CUSTOM-${rawDate.slice(0, 7)}`,
+              type: String(row.type || (isChantRow ? '隨時複習' : '自訂進度')),
               char_count: Number(row.char_count || 0),
-              target_reps: Number(row.target_reps || 10),
+              target_reps: Number(row.target_reps || (isChantRow ? 1 : 10)),
               content: String(row.content),
+              blocks: isChantRow ? [{ paragraphs: String(row.content).split(/\n{2,}/) }] : undefined,
               isCustom: true
             });
             existingCustomIds.add(rowId);
@@ -492,8 +503,35 @@ window.ReciteStore = (() => {
     return updated;
   }
 
-  function addCustomSchedule({ book, section, target_date, content }) {
-    const chars = window.ReciteMask.countChineseChars(content);
+  function addCustomSchedule({ book, section, target_date, content, isChant }) {
+    const cleanContent = content.trim();
+    const chars = window.ReciteMask.countChineseChars(cleanContent);
+    if (isChant) {
+      const title = section.trim() ? `${book.trim()}（${section.trim()}）` : book.trim();
+      const newItem = {
+        id: `CHANT-CUSTOM-${Date.now()}`,
+        bookId: 'chant',
+        book: '常用隨誦',
+        section: title,
+        shortTitle: book.trim(),
+        subtitle: section.trim() || '自訂全文',
+        stage: 99,
+        target_date: '',
+        date_label: '隨時複習',
+        week_key: 'CHANT',
+        type: '隨時複習',
+        char_count: chars,
+        target_reps: 1,
+        content: cleanContent,
+        blocks: [{ paragraphs: cleanContent.split(/\n{2,}/) }],
+        isCustom: true
+      };
+      state.customSchedules.push(newItem);
+      saveLocal();
+      queueCloudSync(newItem.id, null);
+      return newItem;
+    }
+
     const d = new Date(`${target_date}T00:00:00`);
     const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
     const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -502,6 +540,7 @@ window.ReciteStore = (() => {
 
     const newItem = {
       id: `CUSTOM-${Date.now()}`,
+      bookId: 'custom',
       book: book.trim(),
       section: section.trim(),
       stage: 99,
@@ -511,13 +550,36 @@ window.ReciteStore = (() => {
       type: '自訂進度',
       char_count: chars,
       target_reps: state.settings.defaultTargetReps || 10,
-      content: content.trim(),
+      content: cleanContent,
       isCustom: true
     };
     state.customSchedules.push(newItem);
     saveLocal();
     queueCloudSync(newItem.id, null);
     return newItem;
+  }
+
+  function getTodayRepsForSchedule(scheduleId) {
+    const todayStr = getLocalDateStr();
+    let sum = 0;
+    (state.logs || []).forEach((l) => {
+      if (l.schedule_id === scheduleId && (l.date || String(l.timestamp || '').slice(0, 10)) === todayStr) {
+        sum += Number(l.delta || 0);
+      }
+    });
+    return Math.max(0, sum);
+  }
+
+  function getLastRecitedLabel(scheduleId) {
+    const log = (state.logs || []).find((l) => l.schedule_id === scheduleId && Number(l.delta || 0) > 0);
+    if (!log || !log.timestamp) return '尚未紀錄';
+    const d = new Date(log.timestamp);
+    if (isNaN(d.getTime())) return '曾誦讀';
+    const todayStr = getLocalDateStr();
+    const logDate = getLocalDateStr(d);
+    const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    if (logDate === todayStr) return `今日 ${hhmm}`;
+    return `${d.getMonth() + 1}/${d.getDate()} ${hhmm}`;
   }
 
   function cycleBookStatus(bookId) {
@@ -729,6 +791,8 @@ window.ReciteStore = (() => {
     addExamRecord,
     getExamRecords,
     getLogs,
+    getTodayRepsForSchedule,
+    getLastRecitedLabel,
     getDailyStatsMap,
     getStreak,
     getOverallStats,
