@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=1.7" />
+  <link rel="stylesheet" href="./css/style.css?v=1.8" />
 </head>
 <body>
   <div class="app-shell">
@@ -61,8 +61,8 @@
             <span class="nav-text">進度表</span>
           </button>
           <button class="nav-item" data-tab="tab-exam" type="button">
-            <span class="nav-icon">⏱</span>
-            <span class="nav-text">會考・統計</span>
+            <span class="nav-icon">📊</span>
+            <span class="nav-text">背書統計</span>
           </button>
           <button class="nav-item" data-tab="tab-books" type="button">
             <span class="nav-icon">📚</span>
@@ -331,10 +331,131 @@
           <div class="schedule-list" id="schedule-list"></div>
         </section>
 
-        <!-- ==================== TAB 4: 會考・統計 ==================== -->
-        <section class="tab-panel" id="tab-exam" aria-label="會考計時與打卡統計">
+        <!-- ==================== TAB 4: 背書統計（月統計／年統計） ==================== -->
+        <section class="tab-panel" id="tab-exam" aria-label="背書統計">
+          <!-- 統計維度選單與區間切換列 -->
+          <div class="stats-toolbar-card">
+            <div class="stats-select-wrap">
+              <label for="stats-period-select" class="stats-select-label">統計區間</label>
+              <select id="stats-period-select" class="setting-select" aria-label="切換月統計或年統計">
+                <option value="month">月統計</option>
+                <option value="year">年統計</option>
+              </select>
+            </div>
+            <div class="cal-nav">
+              <button class="mini-btn" id="btn-stats-prev" type="button" aria-label="上一個區間">‹</button>
+              <span class="cal-month-label" id="stats-period-label">2026年 12月</span>
+              <button class="mini-btn" id="btn-stats-next" type="button" aria-label="下一個區間">›</button>
+            </div>
+          </div>
+
+          <!-- 區間四格核心統計 -->
+          <div class="stats-grid stats-grid-4">
+            <div class="stat-tile">
+              <span class="stat-tile-val" id="stat-streak">0</span>
+              <span class="stat-tile-lbl">連續打卡天數</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-tile-val" id="stat-period-days">0</span>
+              <span class="stat-tile-lbl" id="stat-period-days-lbl">本月打卡天數</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-tile-val" id="stat-period-reps">0</span>
+              <span class="stat-tile-lbl" id="stat-period-reps-lbl">本月背誦遍數</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-tile-val" id="stat-period-chars">0</span>
+              <span class="stat-tile-lbl" id="stat-period-chars-lbl">本月誦讀字數</span>
+            </div>
+          </div>
+
           <div class="two-col-grid">
             <div class="col-stack">
+              <!-- 月統計視圖：月曆熱度圖 -->
+              <div class="card" id="stats-month-view">
+                <div class="card-header">
+                  <h2 class="card-title">打卡月曆熱度圖</h2>
+                  <span class="badge badge-subtle">點擊日期看當日明細</span>
+                </div>
+                <div class="cal-weekdays">
+                  <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+                </div>
+                <div class="cal-grid" id="cal-grid"></div>
+                <div class="cal-day-detail hidden" id="cal-day-detail"></div>
+              </div>
+
+              <!-- 年統計視圖：12 個月柱狀圖 -->
+              <div class="card hidden" id="stats-year-view">
+                <div class="card-header">
+                  <h2 class="card-title" id="year-chart-title">2026 年每月背誦分佈</h2>
+                  <span class="badge badge-subtle">點擊月份看月曆</span>
+                </div>
+                <div class="year-bars-grid" id="year-bars-grid"></div>
+              </div>
+            </div>
+
+            <div class="col-stack">
+              <!-- 該月／該年各書目分佈 -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title" id="breakdown-card-title">本月各書目背誦分佈</h2>
+                </div>
+                <div class="breakdown-list" id="stats-book-breakdown"></div>
+              </div>
+
+              <!-- 歷史累計總覽 -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">歷史累計總覽</h2>
+                </div>
+                <div class="alltime-row">
+                  <div class="alltime-item">
+                    <span class="alltime-val" id="stat-today-reps">0</span>
+                    <span class="alltime-lbl">今日總遍數</span>
+                  </div>
+                  <div class="summary-divider"></div>
+                  <div class="alltime-item">
+                    <span class="alltime-val" id="stat-total-reps">0</span>
+                    <span class="alltime-lbl">累計總遍數</span>
+                  </div>
+                  <div class="summary-divider"></div>
+                  <div class="alltime-item">
+                    <span class="alltime-val" id="stat-total-chars">0</span>
+                    <span class="alltime-lbl">累計誦讀字數</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 5: 會考書目（書目＋會考計時＋可折疊打卡紀錄） ==================== -->
+        <section class="tab-panel" id="tab-books" aria-label="會考書目">
+          <div class="two-col-grid">
+            <div class="col-stack">
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">個人會考書目（9,106 字）</h2>
+                  <span class="badge badge-accent" id="books-progress-badge">1,114 / 9,106 字</span>
+                </div>
+                <div class="progress-track" style="margin-bottom: 12px;">
+                  <div class="progress-fill" id="books-progress-fill" style="width: 12%;"></div>
+                </div>
+                <p class="helper-text">點擊右側狀態標籤可依序切換：未開始 → 背誦中 → 已熟背。已熟背之常用經論可直接點「去複習 ›」開啟全文。</p>
+                <div class="books-list" id="books-list"></div>
+              </div>
+
+              <details class="card collapsible-card">
+                <summary class="collapsible-summary">
+                  <span>福智恆星會考成人組完整書目參考</span>
+                  <span class="chevron">▾</span>
+                </summary>
+                <div class="catalog-content" id="exam-catalog-content"></div>
+              </details>
+            </div>
+
+            <div class="col-stack">
+              <!-- 會考模擬計時器 -->
               <div class="card exam-card">
                 <div class="card-header">
                   <h2 class="card-title">會考計時模擬考</h2>
@@ -383,78 +504,18 @@
                 <div class="exam-history" id="exam-history"></div>
               </div>
 
-              <div class="card">
-                <div class="card-header">
-                  <h2 class="card-title">最近打卡紀錄</h2>
-                  <span class="badge badge-subtle" id="logs-count-badge">0 筆</span>
-                </div>
-                <div class="logs-list" id="logs-list"></div>
-              </div>
-            </div>
-
-            <div class="col-stack">
-              <div class="stats-grid">
-                <div class="stat-tile">
-                  <span class="stat-tile-val" id="stat-streak">0</span>
-                  <span class="stat-tile-lbl">連續打卡天數</span>
-                </div>
-                <div class="stat-tile">
-                  <span class="stat-tile-val" id="stat-today-reps">0</span>
-                  <span class="stat-tile-lbl">今日總遍數</span>
-                </div>
-                <div class="stat-tile">
-                  <span class="stat-tile-val" id="stat-total-reps">0</span>
-                  <span class="stat-tile-lbl">累計總遍數</span>
-                </div>
-                <div class="stat-tile">
-                  <span class="stat-tile-val" id="stat-total-chars">0</span>
-                  <span class="stat-tile-lbl">累計誦讀字數</span>
-                </div>
-              </div>
-
-              <div class="card">
-                <div class="card-header">
-                  <h2 class="card-title">打卡月曆熱度圖</h2>
-                  <div class="cal-nav">
-                    <button class="mini-btn" id="btn-cal-prev" type="button" aria-label="上個月">‹</button>
-                    <span class="cal-month-label" id="cal-month-label">2026年 12月</span>
-                    <button class="mini-btn" id="btn-cal-next" type="button" aria-label="下個月">›</button>
-                  </div>
-                </div>
-                <div class="cal-weekdays">
-                  <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
-                </div>
-                <div class="cal-grid" id="cal-grid"></div>
-                <div class="cal-day-detail hidden" id="cal-day-detail"></div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ==================== TAB 5: 會考書目 ==================== -->
-        <section class="tab-panel" id="tab-books" aria-label="會考書目">
-          <div class="two-col-grid">
-            <div class="col-stack">
-              <div class="card">
-                <div class="card-header">
-                  <h2 class="card-title">個人會考書目（9,106 字）</h2>
-                  <span class="badge badge-accent" id="books-progress-badge">1,114 / 9,106 字</span>
-                </div>
-                <div class="progress-track" style="margin-bottom: 12px;">
-                  <div class="progress-fill" id="books-progress-fill" style="width: 12%;"></div>
-                </div>
-                <p class="helper-text">點擊右側狀態標籤可依序切換：未開始 → 背誦中 → 已熟背。已熟背之常用經論可直接點「去複習 ›」開啟全文。</p>
-                <div class="books-list" id="books-list"></div>
-              </div>
-            </div>
-
-            <div class="col-stack">
-              <details class="card collapsible-card" open>
+              <!-- 最近打卡紀錄（可折疊） -->
+              <details class="card collapsible-card">
                 <summary class="collapsible-summary">
-                  <span>福智恆星會考成人組完整書目參考</span>
+                  <span class="collapsible-title-group">
+                    <span>最近打卡紀錄</span>
+                    <span class="badge badge-subtle" id="logs-count-badge">0 筆</span>
+                  </span>
                   <span class="chevron">▾</span>
                 </summary>
-                <div class="catalog-content" id="exam-catalog-content"></div>
+                <div class="collapsible-body">
+                  <div class="logs-list" id="logs-list"></div>
+                </div>
               </details>
             </div>
           </div>
@@ -573,7 +634,7 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">系統資訊</h2>
-                  <span class="badge badge-accent" id="setting-version-badge">v1.7</span>
+                  <span class="badge badge-accent" id="setting-version-badge">v1.8</span>
                 </div>
                 <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
                 <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
@@ -626,11 +687,11 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=1.7"></script>
-  <script src="./js/data_rxl.js?v=1.7"></script>
-  <script src="./js/data_chants.js?v=1.7"></script>
-  <script src="./js/mask.js?v=1.7"></script>
-  <script src="./js/store.js?v=1.7"></script>
-  <script src="./js/app.js?v=1.7"></script>
+  <script src="./js/data.js?v=1.8"></script>
+  <script src="./js/data_rxl.js?v=1.8"></script>
+  <script src="./js/data_chants.js?v=1.8"></script>
+  <script src="./js/mask.js?v=1.8"></script>
+  <script src="./js/store.js?v=1.8"></script>
+  <script src="./js/app.js?v=1.8"></script>
 </body>
 </html>

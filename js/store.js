@@ -666,6 +666,100 @@ window.ReciteStore = (() => {
     return streak;
   }
 
+  /**
+   * 統計指定月份或年份的背誦資料（月統計 / 年統計）
+   */
+  function getPeriodStats(mode, year, monthIndex) {
+    const isYear = mode === 'year';
+    const prefix = isYear
+      ? `${year}-`
+      : `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
+
+    const allScheds = getAllSchedules();
+    const schedMap = new Map(allScheds.map((s) => [s.id, s]));
+
+    const dailyMap = {};
+    const bookTotals = {};
+    const monthlyTotals = Array.from({ length: 12 }, (_, i) => ({
+      month: i + 1,
+      reps: 0,
+      chars: 0,
+      daySet: new Set()
+    }));
+
+    (state.logs || []).forEach((log) => {
+      const dateStr = log.date || String(log.timestamp || '').slice(0, 10);
+      if (!dateStr || !dateStr.startsWith(prefix)) return;
+
+      const delta = Number(log.delta || 0);
+      const chars = Number(log.chars || 0);
+
+      if (!dailyMap[dateStr]) dailyMap[dateStr] = { reps: 0, chars: 0 };
+      dailyMap[dateStr].reps += delta;
+      dailyMap[dateStr].chars += delta * chars;
+
+      const mIdx = Number(dateStr.slice(5, 7)) - 1;
+      if (mIdx >= 0 && mIdx < 12) {
+        monthlyTotals[mIdx].reps += delta;
+        monthlyTotals[mIdx].chars += delta * chars;
+      }
+
+      const sched = schedMap.get(log.schedule_id);
+      let bookLabel = '其他書目';
+      if (sched) {
+        if (sched.bookId === 'gl') bookLabel = '《廣論》聽聞軌理';
+        else if (sched.bookId === 'rxl') bookLabel = '《入菩薩行論》一～三品';
+        else if (sched.bookId === 'chant') bookLabel = '常用隨誦';
+        else bookLabel = sched.book || '自訂書目';
+      } else if (String(log.schedule_id || '').startsWith('LR-')) {
+        bookLabel = '《廣論》聽聞軌理';
+      } else if (String(log.schedule_id || '').startsWith('RXL-')) {
+        bookLabel = '《入菩薩行論》一～三品';
+      } else if (String(log.schedule_id || '').startsWith('CHANT-')) {
+        bookLabel = '常用隨誦';
+      }
+
+      if (!bookTotals[bookLabel]) bookTotals[bookLabel] = { name: bookLabel, reps: 0, chars: 0 };
+      bookTotals[bookLabel].reps += delta;
+      bookTotals[bookLabel].chars += delta * chars;
+    });
+
+    let activeDays = 0;
+    let totalReps = 0;
+    let totalChars = 0;
+    Object.entries(dailyMap).forEach(([dateStr, v]) => {
+      if (v.reps > 0) {
+        activeDays++;
+        totalReps += v.reps;
+        const mIdx = Number(dateStr.slice(5, 7)) - 1;
+        if (mIdx >= 0 && mIdx < 12) monthlyTotals[mIdx].daySet.add(dateStr);
+      }
+      if (v.chars > 0) totalChars += v.chars;
+    });
+
+    const months = monthlyTotals.map((m) => ({
+      month: m.month,
+      reps: Math.max(0, m.reps),
+      chars: Math.max(0, m.chars),
+      days: m.daySet.size
+    }));
+
+    const byBook = Object.values(bookTotals)
+      .filter((b) => b.reps > 0)
+      .sort((a, b) => b.reps - a.reps);
+
+    return {
+      mode: isYear ? 'year' : 'month',
+      year,
+      month: monthIndex + 1,
+      activeDays,
+      totalReps,
+      totalChars,
+      months,
+      byBook
+    };
+  }
+
   function getOverallStats() {
     const daily = getDailyStatsMap();
     const todayKey = getLocalDateStr();
@@ -795,6 +889,7 @@ window.ReciteStore = (() => {
     getTodayRepsForSchedule,
     getLastRecitedLabel,
     getDailyStatsMap,
+    getPeriodStats,
     getStreak,
     getOverallStats,
     exportJSON,

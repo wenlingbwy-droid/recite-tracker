@@ -2247,6 +2247,162 @@ button {
   border-color: var(--accent);
 }
 
+/* ==================== 背書統計（月統計／年統計）與可折疊紀錄 ==================== */
+.stats-toolbar-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 11px 14px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.stats-select-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stats-select-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.year-bars-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px 6px;
+  padding-top: 8px;
+}
+
+.year-bar-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 2px;
+  border-radius: 10px;
+  transition: background 0.15s ease;
+}
+
+.year-bar-item:hover {
+  background: var(--bg-subtle);
+}
+
+.year-bar-item.is-cur-month {
+  background: var(--accent-soft);
+}
+
+.year-bar-track {
+  width: 24px;
+  height: 92px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.year-bar-fill {
+  width: 100%;
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, #C9604B 0%, var(--accent) 100%);
+  transition: height 0.25s ease;
+  min-height: 0;
+}
+
+.year-bar-val {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.year-bar-val.zero {
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.year-bar-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.breakdown-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.breakdown-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.breakdown-name {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.breakdown-meta {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.alltime-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+}
+
+.alltime-item {
+  flex: 1;
+  text-align: center;
+}
+
+.alltime-val {
+  display: block;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.alltime-lbl {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.collapsible-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.collapsible-body {
+  padding: 0 15px 15px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
 /* ==========================================================================
    響應式電腦網頁版佈局（Tablet / Desktop >= 860px）
    ========================================================================== */
@@ -2540,6 +2696,16 @@ button {
   }
 
   /* TAB 3 & TAB 4: 雙欄網格 */
+  .stats-grid-4 {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+
+  .year-bars-grid {
+    grid-template-columns: repeat(12, 1fr);
+    gap: 6px;
+  }
+
   .two-col-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);

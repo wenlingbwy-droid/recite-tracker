@@ -8,7 +8,7 @@
   const Data = window.ReciteData;
   const DataRXL = window.ReciteDataRXL;
 
-  const APP_VERSION = 'v1.7';
+  const APP_VERSION = 'v1.8';
 
   // UI 狀態
   let currentTab = 'tab-today';
@@ -28,8 +28,9 @@
   let currentChantMask = 'full'; // 'full' | 'first' | 'blind'
   let chantNoteSaveTimer = null;
 
-  // 月曆狀態
+  // 統計視圖狀態（月統計 / 年統計）
   const nowDate = new Date();
+  let statsMode = 'month'; // 'month' | 'year'
   let calYear = nowDate.getFullYear();
   let calMonth = nowDate.getMonth(); // 0-indexed
 
@@ -711,7 +712,6 @@
   }
 
   function renderCalendar() {
-    $('cal-month-label').textContent = `${calYear}年 ${calMonth + 1}月`;
     const dailyMap = Store.getDailyStatsMap();
     const todayKey = Store.getLocalDateStr();
 
@@ -742,16 +742,30 @@
     $('cal-grid').innerHTML = cells.join('');
   }
 
-  function renderStatsView() {
-    renderTimerUI();
-    const stats = Store.getOverallStats();
-    $('stat-streak').textContent = stats.streak;
-    $('stat-today-reps').textContent = stats.todayReps;
-    $('stat-total-reps').textContent = stats.totalReps.toLocaleString();
-    $('stat-total-chars').textContent = stats.totalChars.toLocaleString();
+  function renderYearBars(periodStats) {
+    $('year-chart-title').textContent = `${calYear} 年每月背誦分佈`;
+    const maxReps = Math.max(1, ...periodStats.months.map((m) => m.reps));
+    const curYear = nowDate.getFullYear();
+    const curMonthNum = nowDate.getMonth() + 1;
 
-    renderCalendar();
+    $('year-bars-grid').innerHTML = periodStats.months
+      .map((m) => {
+        const pct = m.reps > 0 ? Math.max(8, Math.round((m.reps / maxReps) * 100)) : 0;
+        const isCur = calYear === curYear && m.month === curMonthNum;
+        return `
+          <button class="year-bar-item ${isCur ? 'is-cur-month' : ''}" data-year-month="${m.month}" type="button" title="${calYear}年${m.month}月：${m.reps} 遍（${m.days} 天）">
+            <span class="year-bar-val ${m.reps === 0 ? 'zero' : ''}">${m.reps > 0 ? m.reps : '·'}</span>
+            <div class="year-bar-track">
+              <div class="year-bar-fill" style="height: ${pct}%;"></div>
+            </div>
+            <span class="year-bar-lbl">${m.month}月</span>
+          </button>
+        `;
+      })
+      .join('');
+  }
 
+  function renderLogsList() {
     const logs = Store.getLogs();
     $('logs-count-badge').textContent = `${logs.length} 筆`;
     const logsEl = $('logs-list');
@@ -771,6 +785,64 @@
                 <div class="log-time">${tStr} ・ ${Mask.escapeHtml(l.mode || '看書讀')}</div>
               </div>
               <div class="log-delta ${l.delta < 0 ? 'neg' : ''}">${sign} 遍</div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  function renderStatsView() {
+    const isYear = statsMode === 'year';
+    const overall = Store.getOverallStats();
+    const period = Store.getPeriodStats(statsMode, calYear, calMonth);
+
+    $('stats-period-select').value = statsMode;
+    $('stats-period-label').textContent = isYear ? `${calYear} 年` : `${calYear}年 ${calMonth + 1}月`;
+
+    $('stat-streak').textContent = overall.streak;
+    $('stat-period-days').textContent = period.activeDays;
+    $('stat-period-days-lbl').textContent = isYear ? '本年打卡天數' : '本月打卡天數';
+    $('stat-period-reps').textContent = period.totalReps.toLocaleString();
+    $('stat-period-reps-lbl').textContent = isYear ? '本年背誦遍數' : '本月背誦遍數';
+    $('stat-period-chars').textContent = period.totalChars.toLocaleString();
+    $('stat-period-chars-lbl').textContent = isYear ? '本年誦讀字數' : '本月誦讀字數';
+
+    // 歷史累計總覽
+    $('stat-today-reps').textContent = overall.todayReps;
+    $('stat-total-reps').textContent = overall.totalReps.toLocaleString();
+    $('stat-total-chars').textContent = overall.totalChars.toLocaleString();
+
+    // 切換月視圖 / 年視圖
+    $('stats-month-view').classList.toggle('hidden', isYear);
+    $('stats-year-view').classList.toggle('hidden', !isYear);
+    if (isYear) {
+      renderYearBars(period);
+    } else {
+      renderCalendar();
+    }
+
+    // 書目分佈
+    $('breakdown-card-title').textContent = isYear
+      ? `${calYear} 年各書目背誦分佈`
+      : `${calYear}年 ${calMonth + 1}月各書目分佈`;
+    const bdEl = $('stats-book-breakdown');
+    if (period.byBook.length === 0) {
+      bdEl.innerHTML = `<div class="empty-state">${isYear ? '該年度' : '該月份'}尚無背誦打卡紀錄</div>`;
+    } else {
+      const maxBookReps = Math.max(1, ...period.byBook.map((b) => b.reps));
+      bdEl.innerHTML = period.byBook
+        .map((b) => {
+          const pct = Math.max(6, Math.round((b.reps / maxBookReps) * 100));
+          return `
+            <div class="breakdown-row">
+              <div class="breakdown-top">
+                <span class="breakdown-name">${Mask.escapeHtml(b.name)}</span>
+                <span class="breakdown-meta">${b.reps.toLocaleString()} 遍・約 ${b.chars.toLocaleString()} 字</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" style="width: ${pct}%;"></div>
+              </div>
             </div>
           `;
         })
@@ -915,6 +987,10 @@
         .join('');
       catalogEl.dataset.rendered = '1';
     }
+
+    // 會考計時模擬考與可折疊最近打卡紀錄已移至會考書目頁
+    renderTimerUI();
+    renderLogsList();
   }
 
   // ==================== Render TAB 6: 系統設定 ====================
@@ -1347,25 +1423,49 @@
       showToast(passed ? '模擬考合格！已儲存紀錄 ✅' : '已儲存模擬考紀錄，繼續加油！');
     });
 
-    // Calendar navigation & day detail
-    $('btn-cal-prev').addEventListener('click', () => {
-      calMonth -= 1;
-      if (calMonth < 0) {
-        calMonth = 11;
-        calYear -= 1;
-      }
+    // Stats Period Select (月統計 / 年統計) & Navigation
+    $('stats-period-select').addEventListener('change', (e) => {
+      statsMode = e.target.value === 'year' ? 'year' : 'month';
       $('cal-day-detail').classList.add('hidden');
-      renderCalendar();
+      renderStatsView();
     });
 
-    $('btn-cal-next').addEventListener('click', () => {
-      calMonth += 1;
-      if (calMonth > 11) {
-        calMonth = 0;
-        calYear += 1;
+    $('btn-stats-prev').addEventListener('click', () => {
+      if (statsMode === 'year') {
+        calYear -= 1;
+      } else {
+        calMonth -= 1;
+        if (calMonth < 0) {
+          calMonth = 11;
+          calYear -= 1;
+        }
       }
       $('cal-day-detail').classList.add('hidden');
-      renderCalendar();
+      renderStatsView();
+    });
+
+    $('btn-stats-next').addEventListener('click', () => {
+      if (statsMode === 'year') {
+        calYear += 1;
+      } else {
+        calMonth += 1;
+        if (calMonth > 11) {
+          calMonth = 0;
+          calYear += 1;
+        }
+      }
+      $('cal-day-detail').classList.add('hidden');
+      renderStatsView();
+    });
+
+    // 年統計點擊任一月份直接鑽取到該月統計
+    $('year-bars-grid').addEventListener('click', (e) => {
+      const bar = e.target.closest('[data-year-month]');
+      if (!bar) return;
+      calMonth = Number(bar.dataset.yearMonth) - 1;
+      statsMode = 'month';
+      $('cal-day-detail').classList.add('hidden');
+      renderStatsView();
     });
 
     $('cal-grid').addEventListener('click', (e) => {
