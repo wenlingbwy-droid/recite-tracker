@@ -8,7 +8,7 @@
   const Data = window.ReciteData;
   const DataRXL = window.ReciteDataRXL;
 
-  const APP_VERSION = 'v1.8';
+  const APP_VERSION = 'v1.9';
 
   // UI 狀態
   let currentTab = 'tab-today';
@@ -776,15 +776,18 @@
         .slice(0, 30)
         .map((l) => {
           const d = new Date(l.timestamp);
-          const tStr = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-          const sign = l.delta > 0 ? `+${l.delta}` : `${l.delta}`;
+          const datePart = l.date ? `${Number(l.date.slice(5, 7))}/${Number(l.date.slice(8, 10))}` : `${d.getMonth() + 1}/${d.getDate()}`;
+          const hhmm = !isNaN(d.getTime())
+            ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+            : '';
+          const charsText = l.chars ? ` ・ 約 ${Number(l.chars).toLocaleString()} 字` : '';
           return `
             <div class="log-row">
               <div class="log-main">
-                <div class="log-title">${Mask.escapeHtml(l.label || l.schedule_id)}</div>
-                <div class="log-time">${tStr} ・ ${Mask.escapeHtml(l.mode || '看書讀')}</div>
+                <div class="log-title">${datePart}・${Mask.escapeHtml(l.label || l.schedule_id)}</div>
+                <div class="log-time">更新 ${hhmm} ・ ${Mask.escapeHtml(l.mode || '看書讀')}${charsText}</div>
               </div>
-              <div class="log-delta ${l.delta < 0 ? 'neg' : ''}">${sign} 遍</div>
+              <div class="log-delta">${l.delta} 遍</div>
             </div>
           `;
         })
@@ -1477,7 +1480,7 @@
       if (!info || info.reps <= 0) {
         detail.textContent = `${dateStr}：當日無背誦打卡紀錄`;
       } else {
-        detail.textContent = `${dateStr}：共背誦 ${info.reps} 遍（約 ${info.chars.toLocaleString()} 字），含 ${info.logs.length} 筆操作紀錄`;
+        detail.textContent = `${dateStr}：共背誦 ${info.reps} 遍（約 ${info.chars.toLocaleString()} 字），涵蓋 ${info.logs.length} 部書目`;
       }
       detail.classList.remove('hidden');
     });

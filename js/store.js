@@ -1,5 +1,7 @@
 /**
- * 狀態管理、LocalStorage 持久化、樂觀更新＋防抖 GAS 雲端同步、CSV/JSON 匯出
+ * 狀態管理、LocalStorage 持久化、樂觀更新＋防抖 GAS 雲端同步、CSV/JSON 匯出（v1.9）
+ * - Logs 採「一本書目一天一筆彙總（DAY-YYYY-MM-DD-<書目>）」，大幅減少雲端筆數
+ * - 支援會考書目狀態（Books 工作表）自動同步
  */
 
 window.ReciteStore = (() => {
@@ -8,7 +10,8 @@ window.ReciteStore = (() => {
 
   let syncTimer = null;
   let pendingScheduleIds = new Set();
-  let pendingLogs = [];
+  let pendingLogIds = new Set();
+  let pendingBookIds = new Set();
   let lastPullAt = 0;
   let isPulling = false;
   let onSyncStateChange = () => {};
@@ -30,13 +33,13 @@ window.ReciteStore = (() => {
       booksStatus[b.id] = b.defaultStatus;
     });
     return {
-      version: 1,
+      version: 2,
       progress: {},        // scheduleId -> { total_reps, is_done, is_weak, note, updated_at }
-      logs: [],            // [{ id, timestamp, date, schedule_id, label, delta, mode, chars, note }]
+      logs: [],            // 每日每書目彙總: [{ id: 'DAY-YYYY-MM-DD-GL', timestamp, date, schedule_id: 'GL', label, delta, mode, chars, note }]
       customSchedules: [], // 自訂背誦段落
       booksStatus,
       examRecords: [],     // [{ timestamp, label, limitSec, elapsedSec, deductions, passed }]
-      pendingSync: { scheduleIds: [], logs: [] },
+      pendingSync: { scheduleIds: [], logIds: [], bookIds: [] },
       settings: {
         theme: 'light',
         fontSize: 22,
@@ -49,7 +52,7 @@ window.ReciteStore = (() => {
     };
   }
 
-  function loadState() {
+  function loadRawState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return createDefaultState();
@@ -67,28 +70,7 @@ window.ReciteStore = (() => {
     }
   }
 
-  let state = loadState();
-  // 還原先前離線尚未送出的佇列
-  if (state.pendingSync) {
-    (state.pendingSync.scheduleIds || []).forEach((id) => pendingScheduleIds.add(id));
-    pendingLogs = Array.isArray(state.pendingSync.logs) ? [...state.pendingSync.logs] : [];
-  }
-
-  function persistPendingQueue() {
-    state.pendingSync = {
-      scheduleIds: Array.from(pendingScheduleIds),
-      logs: pendingLogs.slice(-200)
-    };
-    saveLocal();
-  }
-
-  function saveLocal() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      console.error('Failed to save state:', e);
-    }
-  }
+  let state = loadRawState();
 
   function getAllSchedules() {
     const glItems = window.ReciteData.DEFAULT_SCHEDULES.map((s) => ({ bookId: 'gl', ...s }));
@@ -112,6 +94,131 @@ window.ReciteStore = (() => {
 
   function getScheduleById(id) {
     return getAllSchedules().find((s) => s.id === id) || null;
+  }
+
+  /**
+   * 將任何進度或舊 schedule_id 對應為「書目層級」鍵值與名稱（一本書目一天彙總為一筆）
+   */
+  function resolveBookMeta(scheduleOrId) {
+    const sched = typeof scheduleOrId === 'string' ? getScheduleById(scheduleOrId) : scheduleOrId;
+    const sid = sched ? sched.id : String(scheduleOrId || '');
+    if (sched) {
+      if (sched.bookId === 'gl') return { key: 'GL', label: '《廣論》聽聞軌理' };
+      if (sched.bookId === 'rxl') return { key: 'RXL', label: '《入菩薩行論》一～三品' };
+      if (sched.bookId === 'chant') return { key: sched.id, label: sched.shortTitle || sched.section };
+      const cleanBook = String(sched.book || sched.section || '自訂書目').trim();
+      return { key: `CUSTOM-${cleanBook}`, label: cleanBook };
+    }
+    if (sid === 'GL' || sid.startsWith('LR-')) return { key: 'GL', label: '《廣論》聽聞軌理' };
+    if (sid === 'RXL' || sid.startsWith('RXL-')) return { key: 'RXL', label: '《入菩薩行論》一～三品' };
+    if (sid.startsWith('CHANT-')) {
+      const ch = getScheduleById(sid);
+      return { key: sid, label: ch ? (ch.shortTitle || ch.section) : sid };
+    }
+    if (sid.startsWith('CUSTOM-')) {
+      return { key: sid, label: sid.replace(/^CUSTOM-/, '') || '自訂書目' };
+    }
+    return { key: sid || 'OTHER', label: sid || '其他書目' };
+  }
+
+  function isDailyAggregatedRow(row) {
+    return Boolean(row && String(row.id || '').startsWith('DAY-'));
+  }
+
+  /**
+   * 將混合的舊版逐次打卡（LOG-...）與新版每日彙總（DAY-...）安全壓縮成「每日每書目一筆」
+   * 注意：同一 id 不重複累計；舊版 LOG 的 chars 為單次字數（乘以 delta），新版 DAY 的 chars 已為當日總字數
+   */
+  function compactLogsArray(rawLogs) {
+    const seenRawIds = new Set();
+    const byDayKey = new Map();
+
+    (rawLogs || []).forEach((row) => {
+      if (!row) return;
+      const rawId = String(row.id || '');
+      if (rawId && seenRawIds.has(rawId)) return;
+      if (rawId) seenRawIds.add(rawId);
+
+      const tsObj = row.timestamp ? new Date(row.timestamp) : null;
+      const isoTs = tsObj && !isNaN(tsObj.getTime()) ? tsObj.toISOString() : String(row.timestamp || '');
+      const dateStr = row.date || (tsObj && !isNaN(tsObj.getTime()) ? getLocalDateStr(tsObj) : isoTs.slice(0, 10));
+      if (!dateStr || dateStr.length < 10) return;
+
+      const delta = Number(row.delta || 0);
+      const isDay = isDailyAggregatedRow(row);
+      const bookMeta = resolveBookMeta(row.schedule_id);
+      const dayId = `DAY-${dateStr}-${bookMeta.key}`;
+
+      let totalCharsForRow = 0;
+      if (isDay) {
+        totalCharsForRow = Number(row.chars || 0);
+      } else {
+        const sched = getScheduleById(String(row.schedule_id || ''));
+        const unitChars = Number(row.chars || (sched ? sched.char_count : 0) || 0);
+        totalCharsForRow = delta * unitChars;
+      }
+
+      const existing = byDayKey.get(dayId);
+      if (!existing) {
+        byDayKey.set(dayId, {
+          id: dayId,
+          timestamp: isoTs || `${dateStr}T12:00:00.000Z`,
+          date: dateStr,
+          schedule_id: bookMeta.key,
+          label: (isDay && row.label) ? String(row.label) : bookMeta.label,
+          delta,
+          mode: String(row.mode || '看書讀'),
+          chars: totalCharsForRow,
+          note: row.note ? String(row.note) : ''
+        });
+      } else {
+        existing.delta += delta;
+        existing.chars += totalCharsForRow;
+        if (isoTs && isoTs > existing.timestamp) {
+          existing.timestamp = isoTs;
+          if (row.mode) existing.mode = String(row.mode);
+        }
+        if (row.note && !existing.note) existing.note = String(row.note);
+      }
+    });
+
+    return Array.from(byDayKey.values())
+      .map((item) => ({
+        ...item,
+        delta: Math.max(0, item.delta),
+        chars: Math.max(0, item.chars)
+      }))
+      .filter((item) => item.delta > 0)
+      .sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+  }
+
+  function saveLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      console.error('Failed to save state:', e);
+    }
+  }
+
+  // 啟動時自動將舊版逐次 LOG 壓縮為每日每書目彙總，並還原離線待同步佇列
+  if (Array.isArray(state.logs) && state.logs.some((l) => !isDailyAggregatedRow(l))) {
+    state.logs = compactLogsArray(state.logs);
+    state.version = 2;
+    saveLocal();
+  }
+  if (state.pendingSync) {
+    (state.pendingSync.scheduleIds || []).forEach((id) => pendingScheduleIds.add(id));
+    (state.pendingSync.logIds || []).forEach((id) => pendingLogIds.add(id));
+    (state.pendingSync.bookIds || []).forEach((id) => pendingBookIds.add(id));
+  }
+
+  function persistPendingQueue() {
+    state.pendingSync = {
+      scheduleIds: Array.from(pendingScheduleIds),
+      logIds: Array.from(pendingLogIds),
+      bookIds: Array.from(pendingBookIds)
+    };
+    saveLocal();
   }
 
   function getProgress(scheduleId) {
@@ -151,15 +258,31 @@ window.ReciteStore = (() => {
     onSyncStateChange({ status, text });
   }
 
-  function queueCloudSync(scheduleId, logEntry) {
+  function buildBooksPayload(bookIds = null) {
+    const nowIso = new Date().toISOString();
+    return window.ReciteData.PERSONAL_BOOKS
+      .filter((b) => !bookIds || bookIds.includes(b.id))
+      .map((b) => ({
+        id: b.id,
+        name: b.name,
+        category: b.category,
+        chars: b.chars,
+        status: state.booksStatus[b.id] || b.defaultStatus || 'todo',
+        updated_at: nowIso
+      }));
+  }
+
+  function queueCloudSync(scheduleId, logId, bookId) {
     if (!state.settings.gasUrl) return;
     if (scheduleId) pendingScheduleIds.add(scheduleId);
-    if (logEntry) pendingLogs.push(logEntry);
+    if (logId) pendingLogIds.add(logId);
+    if (bookId) pendingBookIds.add(bookId);
     persistPendingQueue();
 
     emitSyncState('syncing', '待同步…');
     if (syncTimer) clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
+      syncTimer = null;
       flushCloudSync();
     }, SYNC_DEBOUNCE_MS);
   }
@@ -171,13 +294,15 @@ window.ReciteStore = (() => {
       return { ok: false, reason: 'no_url' };
     }
 
-    const idsToSend = Array.from(pendingScheduleIds);
-    const logsToSend = [...pendingLogs];
+    const schedIdsToSend = Array.from(pendingScheduleIds);
+    const logIdsToSend = Array.from(pendingLogIds);
+    const bookIdsToSend = Array.from(pendingBookIds);
     pendingScheduleIds.clear();
-    pendingLogs = [];
+    pendingLogIds.clear();
+    pendingBookIds.clear();
     persistPendingQueue();
 
-    const schedulesPayload = idsToSend
+    const schedulesPayload = schedIdsToSend
       .map((id) => {
         const s = getScheduleById(id);
         if (!s) return null;
@@ -199,7 +324,14 @@ window.ReciteStore = (() => {
       })
       .filter(Boolean);
 
-    if (schedulesPayload.length === 0 && logsToSend.length === 0) {
+    const logsById = new Map((state.logs || []).map((l) => [l.id, l]));
+    const logsPayload = logIdsToSend
+      .map((id) => logsById.get(id))
+      .filter(Boolean);
+
+    const booksPayload = bookIdsToSend.length > 0 ? buildBooksPayload(bookIdsToSend) : [];
+
+    if (schedulesPayload.length === 0 && logsPayload.length === 0 && booksPayload.length === 0) {
       emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
       return { ok: true };
     }
@@ -212,7 +344,8 @@ window.ReciteStore = (() => {
         body: JSON.stringify({
           action: 'sync',
           schedules: schedulesPayload,
-          logs: logsToSend
+          logs: logsPayload,
+          books: booksPayload
         })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -220,8 +353,9 @@ window.ReciteStore = (() => {
       return { ok: true };
     } catch (err) {
       console.error('GAS sync failed:', err);
-      idsToSend.forEach((id) => pendingScheduleIds.add(id));
-      pendingLogs = [...logsToSend, ...pendingLogs];
+      schedIdsToSend.forEach((id) => pendingScheduleIds.add(id));
+      logIdsToSend.forEach((id) => pendingLogIds.add(id));
+      bookIdsToSend.forEach((id) => pendingBookIds.add(id));
       persistPendingQueue();
       emitSyncState('error', '同步待重試');
       return { ok: false, error: err.message };
@@ -233,6 +367,7 @@ window.ReciteStore = (() => {
     if (!url) return { ok: false, error: '尚未設定 GAS 網址' };
     emitSyncState('syncing', '全量同步中…');
     try {
+      state.logs = compactLogsArray(state.logs);
       const schedulesPayload = getAllSchedules().map((s) => {
         const p = getProgress(s.id);
         return {
@@ -250,18 +385,22 @@ window.ReciteStore = (() => {
           note: p.note
         };
       });
+      const booksPayload = buildBooksPayload();
+
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'full_sync',
           schedules: schedulesPayload,
-          logs: state.logs.slice(0, 200)
+          logs: state.logs,
+          books: booksPayload
         })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       pendingScheduleIds.clear();
-      pendingLogs = [];
+      pendingLogIds.clear();
+      pendingBookIds.clear();
       persistPendingQueue();
       emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
       return { ok: true };
@@ -300,7 +439,6 @@ window.ReciteStore = (() => {
           if (!row.id) return;
           const rowId = String(row.id);
 
-          // 若雲端有自訂背誦段落且本機尚未建立，一併還原
           if (!builtInIds.has(rowId) && !existingCustomIds.has(rowId) && row.content) {
             const isChantRow = String(row.type || '') === '隨時複習' || String(row.book || '') === '常用隨誦';
             const rawDate = isChantRow ? '' : (String(row.target_date || '').slice(0, 10) || getLocalDateStr());
@@ -332,7 +470,6 @@ window.ReciteStore = (() => {
             existingCustomIds.add(rowId);
           }
 
-          // 若該筆仍有本機離線待送變更，不覆蓋本機
           if (pendingScheduleIds.has(rowId)) return;
 
           state.progress[rowId] = {
@@ -346,28 +483,33 @@ window.ReciteStore = (() => {
         });
       }
 
-      if (Array.isArray(data.logs) && data.logs.length > 0) {
-        const existingIds = new Set(state.logs.map((l) => l.id || l.timestamp));
-        data.logs.forEach((row) => {
-          const ts = row.timestamp ? new Date(row.timestamp) : null;
-          const isoTs = ts && !isNaN(ts.getTime()) ? ts.toISOString() : String(row.timestamp || '');
-          const key = String(row.id || isoTs);
-          if (!key || existingIds.has(key)) return;
-          existingIds.add(key);
-          const sched = getScheduleById(String(row.schedule_id || ''));
-          state.logs.push({
-            id: key,
-            timestamp: isoTs,
-            date: ts && !isNaN(ts.getTime()) ? getLocalDateStr(ts) : isoTs.slice(0, 10) || getLocalDateStr(),
-            schedule_id: String(row.schedule_id || ''),
-            label: sched ? `${sched.date_label}・${sched.section}` : String(row.schedule_id || ''),
-            delta: Number(row.delta || 1),
-            mode: String(row.mode || '看書讀'),
-            chars: sched ? sched.char_count : 0,
-            note: row.note ? String(row.note) : ''
-          });
+      // 還原會考書目狀態（Books 工作表）
+      if (Array.isArray(data.books)) {
+        const validStatuses = new Set(['todo', 'doing', 'done']);
+        data.books.forEach((row) => {
+          if (!row.id) return;
+          const bid = String(row.id);
+          if (pendingBookIds.has(bid)) return;
+          const st = String(row.status || '').trim();
+          if (validStatuses.has(st)) {
+            state.booksStatus[bid] = st;
+          }
         });
-        state.logs.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+      }
+
+      // 還原並彙總打卡紀錄（相容舊版 LOG-... 與新版 DAY-...，雲端為準，保留未送出的本機 pendingLogIds）
+      if (Array.isArray(data.logs) && data.logs.length > 0) {
+        const cloudCompacted = compactLogsArray(data.logs);
+        const mergedMap = new Map(cloudCompacted.map((l) => [l.id, l]));
+        // 若有離線尚未送出的今日彙總列，保留本機最新狀態
+        (state.logs || []).forEach((localRow) => {
+          if (pendingLogIds.has(localRow.id)) {
+            mergedMap.set(localRow.id, localRow);
+          }
+        });
+        state.logs = Array.from(mergedMap.values()).sort((a, b) =>
+          String(b.timestamp).localeCompare(String(a.timestamp))
+        );
       }
 
       lastPullAt = Date.now();
@@ -383,9 +525,6 @@ window.ReciteStore = (() => {
     }
   }
 
-  /**
-   * 啟動或切回頁面時自動同步：先送出離線未同步佇列，再從雲端拉取最新進度
-   */
   async function autoSyncFromCloud(minIntervalMs = 0) {
     const url = (state.settings.gasUrl || '').trim();
     if (!url) return { ok: false, reason: 'no_url' };
@@ -393,18 +532,14 @@ window.ReciteStore = (() => {
       return { ok: false, reason: 'fresh' };
     }
     if (syncTimer) {
-      // 有正在進行的本機輸入防抖，先不打斷
       return { ok: false, reason: 'local_busy' };
     }
-    if (pendingScheduleIds.size > 0 || pendingLogs.length > 0) {
+    if (pendingScheduleIds.size > 0 || pendingLogIds.size > 0 || pendingBookIds.size > 0) {
       await flushCloudSync();
     }
     return pullFromCloud({ isAuto: true });
   }
 
-  /**
-   * 若網址列帶有 ?gas=... 參數，自動擷取並儲存 Google Sheets 同步網址
-   */
   function captureGasUrlFromQuery() {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -437,6 +572,7 @@ window.ReciteStore = (() => {
     if (actualDelta === 0) return prev;
 
     const now = new Date();
+    const todayStr = getLocalDateStr(now);
     const updated = {
       ...prev,
       total_reps: nextReps,
@@ -444,24 +580,41 @@ window.ReciteStore = (() => {
     };
     state.progress[scheduleId] = updated;
 
-    const logEntry = {
-      id: `LOG-${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: now.toISOString(),
-      date: getLocalDateStr(now),
-      schedule_id: scheduleId,
-      label: `${sched.date_label}・${sched.section}`,
-      delta: actualDelta,
-      mode: modeLabel || '看書讀',
-      chars: sched.char_count || 0,
-      note: prev.note || ''
-    };
-    state.logs.unshift(logEntry);
+    // 改為「一本書目一天一筆彙總（DAY-YYYY-MM-DD-<書目>）」
+    const bookMeta = resolveBookMeta(sched);
+    const dayId = `DAY-${todayStr}-${bookMeta.key}`;
+    const charDelta = actualDelta * (sched.char_count || 0);
+
+    let logEntry = state.logs.find((l) => l.id === dayId);
+    if (logEntry) {
+      logEntry.delta = Math.max(0, Number(logEntry.delta || 0) + actualDelta);
+      logEntry.chars = Math.max(0, Number(logEntry.chars || 0) + charDelta);
+      logEntry.timestamp = now.toISOString();
+      logEntry.mode = modeLabel || logEntry.mode || '看書讀';
+      logEntry.label = bookMeta.label;
+      // 移至列表最前
+      state.logs = [logEntry, ...state.logs.filter((l) => l.id !== dayId)];
+    } else if (actualDelta > 0) {
+      logEntry = {
+        id: dayId,
+        timestamp: now.toISOString(),
+        date: todayStr,
+        schedule_id: bookMeta.key,
+        label: bookMeta.label,
+        delta: actualDelta,
+        mode: modeLabel || '看書讀',
+        chars: Math.max(0, charDelta),
+        note: ''
+      };
+      state.logs.unshift(logEntry);
+    }
+
     if (state.logs.length > 2000) {
       state.logs = state.logs.slice(0, 2000);
     }
 
     saveLocal();
-    queueCloudSync(scheduleId, logEntry);
+    queueCloudSync(scheduleId, logEntry ? logEntry.id : null, null);
     return { progress: updated, log: logEntry };
   }
 
@@ -474,7 +627,7 @@ window.ReciteStore = (() => {
     };
     state.progress[scheduleId] = updated;
     saveLocal();
-    queueCloudSync(scheduleId, null);
+    queueCloudSync(scheduleId, null, null);
     return updated;
   }
 
@@ -487,7 +640,7 @@ window.ReciteStore = (() => {
     };
     state.progress[scheduleId] = updated;
     saveLocal();
-    queueCloudSync(scheduleId, null);
+    queueCloudSync(scheduleId, null, null);
     return updated;
   }
 
@@ -500,7 +653,7 @@ window.ReciteStore = (() => {
     };
     state.progress[scheduleId] = updated;
     saveLocal();
-    queueCloudSync(scheduleId, null);
+    queueCloudSync(scheduleId, null, null);
     return updated;
   }
 
@@ -529,7 +682,7 @@ window.ReciteStore = (() => {
       };
       state.customSchedules.push(newItem);
       saveLocal();
-      queueCloudSync(newItem.id, null);
+      queueCloudSync(newItem.id, null, null);
       return newItem;
     }
 
@@ -556,23 +709,23 @@ window.ReciteStore = (() => {
     };
     state.customSchedules.push(newItem);
     saveLocal();
-    queueCloudSync(newItem.id, null);
+    queueCloudSync(newItem.id, null, null);
     return newItem;
   }
 
   function getTodayRepsForSchedule(scheduleId) {
     const todayStr = getLocalDateStr();
-    let sum = 0;
-    (state.logs || []).forEach((l) => {
-      if (l.schedule_id === scheduleId && (l.date || String(l.timestamp || '').slice(0, 10)) === todayStr) {
-        sum += Number(l.delta || 0);
-      }
-    });
-    return Math.max(0, sum);
+    const bookMeta = resolveBookMeta(scheduleId);
+    const dayId = `DAY-${todayStr}-${bookMeta.key}`;
+    const entry = (state.logs || []).find((l) => l.id === dayId);
+    return entry ? Math.max(0, Number(entry.delta || 0)) : 0;
   }
 
   function getLastRecitedLabel(scheduleId) {
-    const log = (state.logs || []).find((l) => l.schedule_id === scheduleId && Number(l.delta || 0) > 0);
+    const bookMeta = resolveBookMeta(scheduleId);
+    const log = (state.logs || []).find(
+      (l) => (l.schedule_id === bookMeta.key || l.schedule_id === scheduleId) && Number(l.delta || 0) > 0
+    );
     if (!log || !log.timestamp) return '尚未紀錄';
     const d = new Date(log.timestamp);
     if (isNaN(d.getTime())) return '曾誦讀';
@@ -589,6 +742,7 @@ window.ReciteStore = (() => {
     const next = order[(order.indexOf(cur) + 1) % order.length];
     state.booksStatus[bookId] = next;
     saveLocal();
+    queueCloudSync(null, null, bookId);
     return next;
   }
 
@@ -621,7 +775,7 @@ window.ReciteStore = (() => {
   }
 
   function getLogs() {
-    return state.logs || [];
+    return (state.logs || []).filter((l) => Number(l.delta || 0) > 0);
   }
 
   /**
@@ -632,38 +786,17 @@ window.ReciteStore = (() => {
     (state.logs || []).forEach((log) => {
       const d = log.date || String(log.timestamp || '').slice(0, 10);
       if (!d) return;
+      const reps = Number(log.delta || 0);
+      if (reps <= 0) return;
+      const chars = isDailyAggregatedRow(log)
+        ? Number(log.chars || 0)
+        : reps * Number(log.chars || 0);
       if (!map[d]) map[d] = { reps: 0, chars: 0, logs: [] };
-      map[d].reps += Number(log.delta || 0);
-      map[d].chars += Number(log.delta || 0) * Number(log.chars || 0);
+      map[d].reps += reps;
+      map[d].chars += chars;
       map[d].logs.push(log);
     });
     return map;
-  }
-
-  /**
-   * 計算連續打卡天數（Streak）
-   */
-  function getStreak() {
-    const daily = getDailyStatsMap();
-    const today = new Date();
-    let cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-
-    // 若今天尚未打卡，從昨天往回算（保留既有連勝紀錄直到本日結束）
-    if (!daily[getLocalDateStr(cursor)] || daily[getLocalDateStr(cursor)].reps <= 0) {
-      cursor.setDate(cursor.getDate() - 1);
-    }
-
-    let streak = 0;
-    while (true) {
-      const key = getLocalDateStr(cursor);
-      if (daily[key] && daily[key].reps > 0) {
-        streak++;
-        cursor.setDate(cursor.getDate() - 1);
-      } else {
-        break;
-      }
-    }
-    return streak;
   }
 
   /**
@@ -674,9 +807,6 @@ window.ReciteStore = (() => {
     const prefix = isYear
       ? `${year}-`
       : `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
-
-    const allScheds = getAllSchedules();
-    const schedMap = new Map(allScheds.map((s) => [s.id, s]));
 
     const dailyMap = {};
     const bookTotals = {};
@@ -691,48 +821,37 @@ window.ReciteStore = (() => {
       const dateStr = log.date || String(log.timestamp || '').slice(0, 10);
       if (!dateStr || !dateStr.startsWith(prefix)) return;
 
-      const delta = Number(log.delta || 0);
-      const chars = Number(log.chars || 0);
+      const reps = Number(log.delta || 0);
+      if (reps <= 0) return;
+      const chars = isDailyAggregatedRow(log)
+        ? Number(log.chars || 0)
+        : reps * Number(log.chars || 0);
 
       if (!dailyMap[dateStr]) dailyMap[dateStr] = { reps: 0, chars: 0 };
-      dailyMap[dateStr].reps += delta;
-      dailyMap[dateStr].chars += delta * chars;
+      dailyMap[dateStr].reps += reps;
+      dailyMap[dateStr].chars += chars;
 
       const mIdx = Number(dateStr.slice(5, 7)) - 1;
       if (mIdx >= 0 && mIdx < 12) {
-        monthlyTotals[mIdx].reps += delta;
-        monthlyTotals[mIdx].chars += delta * chars;
+        monthlyTotals[mIdx].reps += reps;
+        monthlyTotals[mIdx].chars += chars;
+        monthlyTotals[mIdx].daySet.add(dateStr);
       }
 
-      const sched = schedMap.get(log.schedule_id);
-      let bookLabel = '其他書目';
-      if (sched) {
-        if (sched.bookId === 'gl') bookLabel = '《廣論》聽聞軌理';
-        else if (sched.bookId === 'rxl') bookLabel = '《入菩薩行論》一～三品';
-        else if (sched.bookId === 'chant') bookLabel = '常用隨誦';
-        else bookLabel = sched.book || '自訂書目';
-      } else if (String(log.schedule_id || '').startsWith('LR-')) {
-        bookLabel = '《廣論》聽聞軌理';
-      } else if (String(log.schedule_id || '').startsWith('RXL-')) {
-        bookLabel = '《入菩薩行論》一～三品';
-      } else if (String(log.schedule_id || '').startsWith('CHANT-')) {
-        bookLabel = '常用隨誦';
-      }
-
+      const bookMeta = resolveBookMeta(log.schedule_id);
+      const bookLabel = bookMeta.key.startsWith('CHANT-') ? '常用隨誦' : (log.label || bookMeta.label);
       if (!bookTotals[bookLabel]) bookTotals[bookLabel] = { name: bookLabel, reps: 0, chars: 0 };
-      bookTotals[bookLabel].reps += delta;
-      bookTotals[bookLabel].chars += delta * chars;
+      bookTotals[bookLabel].reps += reps;
+      bookTotals[bookLabel].chars += chars;
     });
 
     let activeDays = 0;
     let totalReps = 0;
     let totalChars = 0;
-    Object.entries(dailyMap).forEach(([dateStr, v]) => {
+    Object.values(dailyMap).forEach((v) => {
       if (v.reps > 0) {
         activeDays++;
         totalReps += v.reps;
-        const mIdx = Number(dateStr.slice(5, 7)) - 1;
-        if (mIdx >= 0 && mIdx < 12) monthlyTotals[mIdx].daySet.add(dateStr);
       }
       if (v.chars > 0) totalChars += v.chars;
     });
@@ -758,6 +877,28 @@ window.ReciteStore = (() => {
       months,
       byBook
     };
+  }
+
+  function getStreak() {
+    const daily = getDailyStatsMap();
+    const today = new Date();
+    let cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+
+    if (!daily[getLocalDateStr(cursor)] || daily[getLocalDateStr(cursor)].reps <= 0) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    let streak = 0;
+    while (true) {
+      const key = getLocalDateStr(cursor);
+      if (daily[key] && daily[key].reps > 0) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+    return streak;
   }
 
   function getOverallStats() {
@@ -822,6 +963,7 @@ window.ReciteStore = (() => {
     state = {
       ...base,
       ...parsed,
+      logs: compactLogsArray(parsed.logs || []),
       booksStatus: { ...base.booksStatus, ...(parsed.booksStatus || {}) },
       settings: { ...base.settings, ...(parsed.settings || {}) }
     };
@@ -854,9 +996,9 @@ window.ReciteStore = (() => {
   }
 
   function exportLogsCSV() {
-    const header = ['timestamp', 'schedule_id', 'delta', 'mode', 'note'];
-    const rows = (state.logs || []).map((l) =>
-      [l.timestamp, l.schedule_id, l.delta, l.mode, l.note || ''].map(csvEscape).join(',')
+    const header = ['id', 'timestamp', 'schedule_id', 'delta', 'mode', 'note', 'chars', 'label'];
+    const rows = getLogs().map((l) =>
+      [l.id, l.timestamp, l.schedule_id, l.delta, l.mode, l.note || '', l.chars || 0, l.label || ''].map(csvEscape).join(',')
     );
     return '\uFEFF' + [header.join(','), ...rows].join('\r\n');
   }
@@ -895,6 +1037,7 @@ window.ReciteStore = (() => {
     exportJSON,
     importJSON,
     exportSchedulesCSV,
-    exportLogsCSV
+    exportLogsCSV,
+    compactLogsArray
   };
 })();
