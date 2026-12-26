@@ -256,7 +256,7 @@ button {
 /* ==================== Main Content ==================== */
 .main-content {
   flex: 1;
-  padding: 14px 14px calc(var(--nav-height) + env(safe-area-inset-bottom) + 20px);
+  padding: 14px 14px calc(24px + env(safe-area-inset-bottom));
 }
 
 .tab-panel {
@@ -834,7 +834,7 @@ button {
 }
 
 .thumb-spacer {
-  height: calc(var(--thumb-height) + 14px);
+  height: calc(var(--thumb-height) + env(safe-area-inset-bottom) + 16px);
 }
 
 /* ==================== Sticky Thumb-Zone Bar ==================== */
@@ -842,11 +842,11 @@ button {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  bottom: 0;
   width: 100%;
   max-width: 600px;
-  height: var(--thumb-height);
-  padding: 10px 12px;
+  min-height: var(--thumb-height);
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   background: color-mix(in srgb, var(--surface) 95%, transparent);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -957,26 +957,64 @@ button {
   100% { opacity: 0; transform: translate(-50%, -44px) scale(1.2); }
 }
 
-/* ==================== Bottom Nav (Mobile) / Sidebar (Desktop) ==================== */
-.bottom-nav {
+/* ==================== Navigation: Mobile Right Drawer / Desktop Left Sidebar ==================== */
+.mobile-menu-btn {
+  font-size: 19px;
+}
+
+.nav-backdrop {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  inset: 0;
+  z-index: 50;
+  background: rgba(20, 16, 12, 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  animation: fadeIn 0.18s ease;
+}
+
+.app-nav {
+  position: fixed;
+  top: 0;
+  right: 0;
   bottom: 0;
-  width: 100%;
-  max-width: 600px;
-  height: calc(var(--nav-height) + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
+  width: 268px;
+  max-width: 82vw;
+  padding: calc(14px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));
   background: var(--surface);
-  border-top: 1px solid var(--border);
-  z-index: 40;
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 32px rgba(20, 16, 12, 0.18);
+  display: flex;
+  flex-direction: column;
+  z-index: 55;
+  transform: translateX(104%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow-y: auto;
+}
+
+.app-nav.open {
+  transform: translateX(0);
+}
+
+.mobile-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 14px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mobile-drawer-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.04em;
 }
 
 .nav-items-wrap {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .desktop-shortcuts-box {
@@ -985,15 +1023,22 @@ button {
 
 .nav-item {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
-  color: var(--ink-muted);
-  transition: color 0.15s ease;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  color: var(--ink-secondary);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav-item:active {
+  background: var(--bg-subtle);
 }
 
 .nav-item.active {
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
@@ -1003,7 +1048,7 @@ button {
 }
 
 .nav-text {
-  font-size: 11px;
+  font-size: 14.5px;
   font-weight: 600;
 }
 
@@ -2129,6 +2174,79 @@ button {
   white-space: nowrap;
 }
 
+/* ==================== 系統設定頁面元件 ==================== */
+.setting-row-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.theme-choice-group {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.theme-choice-btn {
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  color: var(--ink-secondary);
+  transition: all 0.15s ease;
+}
+
+.theme-choice-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.setting-font-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.setting-font-val {
+  min-width: 44px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-preview-box {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px dashed var(--border-strong);
+  font-family: var(--font-serif);
+  font-size: var(--scripture-size);
+  line-height: 1.85;
+  letter-spacing: 0.05em;
+  color: var(--ink);
+}
+
+.setting-select {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.setting-select:focus {
+  border-color: var(--accent);
+}
+
 /* ==========================================================================
    響應式電腦網頁版佈局（Tablet / Desktop >= 860px）
    ========================================================================== */
@@ -2158,19 +2276,27 @@ button {
     align-items: start;
   }
 
-  /* 左側側邊導覽欄 */
-  .bottom-nav {
+  /* 隱藏手機漢堡鈕與抽屜標頭，顯示左側常駐側邊欄 */
+  .mobile-menu-btn,
+  .nav-backdrop,
+  .mobile-drawer-header {
+    display: none !important;
+  }
+
+  .app-nav {
     position: sticky;
     top: 61px;
-    left: auto;
-    transform: none;
+    right: auto;
     bottom: auto;
+    transform: none;
+    transition: none;
     width: auto;
     max-width: none;
     height: calc(100vh - 61px);
     padding: 18px 12px;
-    border-top: none;
+    border-left: none;
     border-right: 1px solid var(--border);
+    box-shadow: none;
     background: color-mix(in srgb, var(--surface) 65%, var(--bg));
     display: flex;
     flex-direction: column;
@@ -2186,23 +2312,13 @@ button {
   }
 
   .nav-item {
-    flex-direction: row;
-    justify-content: flex-start;
     gap: 11px;
     padding: 11px 14px;
-    border-radius: 12px;
-    color: var(--ink-secondary);
-    transition: background 0.15s ease, color 0.15s ease;
   }
 
   .nav-item:hover {
     background: var(--bg-subtle);
     color: var(--ink);
-  }
-
-  .nav-item.active {
-    background: var(--accent-soft);
-    color: var(--accent);
   }
 
   .nav-icon {

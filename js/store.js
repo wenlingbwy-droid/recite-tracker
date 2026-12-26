@@ -43,7 +43,8 @@ window.ReciteStore = (() => {
         defaultTargetReps: 10,
         haptic: true,
         gasUrl: '',
-        activeBook: 'gl'
+        activeBook: 'gl',
+        startBook: 'last'
       }
     };
   }

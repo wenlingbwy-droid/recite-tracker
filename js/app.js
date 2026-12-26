@@ -8,7 +8,7 @@
   const Data = window.ReciteData;
   const DataRXL = window.ReciteDataRXL;
 
-  const APP_VERSION = 'v1.6';
+  const APP_VERSION = 'v1.7';
 
   // UI 狀態
   let currentTab = 'tab-today';
@@ -344,10 +344,31 @@
   function applyThemeAndFont() {
     const settings = Store.getSettings();
     const isDark = settings.theme === 'dark';
+    const fontSize = settings.fontSize || 22;
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
-    $('theme-icon').textContent = isDark ? '☀' : '☾';
     $('meta-theme-color').setAttribute('content', isDark ? '#171513' : '#F5EFE4');
-    document.documentElement.style.setProperty('--scripture-size', `${settings.fontSize || 22}px`);
+    document.documentElement.style.setProperty('--scripture-size', `${fontSize}px`);
+
+    document.querySelectorAll('#setting-theme-group .theme-choice-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.themeVal === (isDark ? 'dark' : 'light'));
+    });
+    const fontValEl = $('setting-font-val');
+    if (fontValEl) fontValEl.textContent = `${fontSize}px`;
+  }
+
+  // ==================== Mobile Drawer Menu ====================
+  function openMobileMenu() {
+    $('app-nav').classList.add('open');
+    $('nav-backdrop').classList.remove('hidden');
+    $('btn-mobile-menu').setAttribute('aria-expanded', 'true');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeMobileMenu() {
+    $('app-nav').classList.remove('open');
+    $('nav-backdrop').classList.add('hidden');
+    $('btn-mobile-menu').setAttribute('aria-expanded', 'false');
+    document.body.style.overflow = '';
   }
 
   // ==================== Book Switcher Badges ====================
@@ -844,8 +865,8 @@
     $('chant-note-saved-tip').textContent = '';
   }
 
-  // ==================== Render TAB 4: 書目與設定 ====================
-  function renderBooksAndSettingsView() {
+  // ==================== Render TAB 5: 會考書目 ====================
+  function renderBooksView() {
     const statusLabels = { todo: '未開始', doing: '背誦中', done: '已熟背' };
     let masteredChars = 0;
     let totalChars = 0;
@@ -894,21 +915,29 @@
         .join('');
       catalogEl.dataset.rendered = '1';
     }
+  }
 
+  // ==================== Render TAB 6: 系統設定 ====================
+  function renderSettingsView() {
     const settings = Store.getSettings();
+    applyThemeAndFont();
     $('setting-target-reps').value = settings.defaultTargetReps || 10;
+    $('setting-start-book').value = settings.startBook || 'last';
     $('setting-haptic').checked = Boolean(settings.haptic);
     $('setting-gas-url').value = settings.gasUrl || '';
     $('gas-status-badge').textContent = settings.gasUrl ? '已設定網址' : '未連結';
+    const verBadge = $('setting-version-badge');
+    if (verBadge) verBadge.textContent = APP_VERSION;
   }
 
   // ==================== Tab Switching ====================
   function switchTab(tabId) {
     currentTab = tabId;
+    closeMobileMenu();
     document.querySelectorAll('.tab-panel').forEach((p) => {
       p.classList.toggle('active', p.id === tabId);
     });
-    document.querySelectorAll('.bottom-nav .nav-item').forEach((btn) => {
+    document.querySelectorAll('.app-nav .nav-item').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tab === tabId);
     });
     $('thumb-bar').classList.toggle('hidden', tabId !== 'tab-today');
@@ -918,17 +947,28 @@
     if (tabId === 'tab-chant') renderChantView();
     if (tabId === 'tab-schedule') renderScheduleView();
     if (tabId === 'tab-exam') renderStatsView();
-    if (tabId === 'tab-books') renderBooksAndSettingsView();
+    if (tabId === 'tab-books') renderBooksView();
+    if (tabId === 'tab-settings') renderSettingsView();
 
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   // ==================== Event Bindings ====================
   function bindEvents() {
-    // Bottom Navigation
-    document.querySelectorAll('.bottom-nav .nav-item').forEach((btn) => {
+    // Navigation (Sidebar on Desktop / Slide-out Drawer on Mobile)
+    document.querySelectorAll('.app-nav .nav-item').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
+
+    $('btn-mobile-menu').addEventListener('click', () => {
+      if ($('app-nav').classList.contains('open')) {
+        closeMobileMenu();
+      } else {
+        openMobileMenu();
+      }
+    });
+    $('btn-close-menu').addEventListener('click', closeMobileMenu);
+    $('nav-backdrop').addEventListener('click', closeMobileMenu);
 
     // Dual-Book Switcher (both Tab 1 & Tab 2)
     document.querySelectorAll('.book-switcher').forEach((switcher) => {
@@ -938,13 +978,6 @@
         triggerHaptic(10);
         switchBook(pill.dataset.book);
       });
-    });
-
-    // Theme toggle
-    $('btn-theme-toggle').addEventListener('click', () => {
-      const cur = Store.getSettings().theme;
-      Store.updateSettings({ theme: cur === 'dark' ? 'light' : 'dark' });
-      applyThemeAndFont();
     });
 
     // Prev / Next day / Back to today
@@ -1349,7 +1382,7 @@
       detail.classList.remove('hidden');
     });
 
-    // Tab 4: Books status toggle & jump to chant
+    // Tab 5: Books status toggle & jump to chant
     $('books-list').addEventListener('click', (e) => {
       const jumpBtn = e.target.closest('[data-jump-chant]');
       if (jumpBtn) {
@@ -1361,14 +1394,32 @@
       if (!btn) return;
       Store.cycleBookStatus(btn.dataset.bookId);
       triggerHaptic(10);
-      renderBooksAndSettingsView();
+      renderBooksView();
     });
 
-    // Settings
+    // Tab 6: Settings
+    $('setting-theme-group').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-theme-val]');
+      if (!btn) return;
+      const val = btn.dataset.themeVal;
+      Store.updateSettings({ theme: val });
+      applyThemeAndFont();
+      triggerHaptic(8);
+      showToast(val === 'dark' ? '已切換為深色夜讀模式 ☾' : '已切換為護眼暖米紙模式 ☀');
+    });
+
+    $('btn-setting-font-dec').addEventListener('click', () => $('btn-font-dec').click());
+    $('btn-setting-font-inc').addEventListener('click', () => $('btn-font-inc').click());
+
     $('setting-target-reps').addEventListener('change', (e) => {
       const val = Math.max(1, Math.min(100, Number(e.target.value) || 10));
       Store.updateSettings({ defaultTargetReps: val });
       showToast(`每日目標已設為 ${val} 遍`);
+    });
+
+    $('setting-start-book').addEventListener('change', (e) => {
+      Store.updateSettings({ startBook: e.target.value });
+      showToast('已儲存開啟網站預設書目');
     });
 
     $('setting-haptic').addEventListener('change', (e) => {
@@ -1379,13 +1430,28 @@
     $('btn-gas-save-sync').addEventListener('click', async () => {
       const url = $('setting-gas-url').value.trim();
       Store.updateSettings({ gasUrl: url });
-      renderBooksAndSettingsView();
+      renderSettingsView();
       if (!url) {
         showToast('已清除雲端網址，切換為本機離線模式');
         return;
       }
       const res = await Store.syncAllToCloud();
       showToast(res.ok ? '已成功同步至 Google Sheets ✓' : `同步失敗：${res.error}`);
+    });
+
+    $('btn-refresh-cache').addEventListener('click', async () => {
+      showToast('正在清除離線快取並重新載入…');
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        }
+      } catch (_) {}
+      window.location.reload();
     });
 
     $('btn-gas-pull').addEventListener('click', async () => {
@@ -1420,19 +1486,23 @@
       }
     });
 
-    // 點擊頂部同步狀態膠囊：有網址立即同步，沒網址前往設定
+    // 點擊頂部同步狀態膠囊：有網址立即同步，沒網址前往系統設定
     $('sync-status-pill').addEventListener('click', () => {
       const url = (Store.getSettings().gasUrl || '').trim();
       if (!url) {
-        switchTab('tab-books');
+        switchTab('tab-settings');
         showToast('請在此填入 Google Sheets 同步網址');
         return;
       }
       runAutoCloudSync(0, { showToastOnSuccess: true });
     });
 
-    // 桌機鍵盤快捷鍵（僅在非輸入框與今日背誦／常用隨誦頁生效）
+    // 鍵盤事件（Escape 關閉抽屜；桌機快捷鍵於今日背誦／常用隨誦生效）
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && $('app-nav').classList.contains('open')) {
+        closeMobileMenu();
+        return;
+      }
       if (currentTab !== 'tab-today' && currentTab !== 'tab-chant') return;
       if (!$('add-modal').classList.contains('hidden')) return;
       const tag = (document.activeElement && document.activeElement.tagName) || '';
@@ -1526,8 +1596,7 @@
         try {
           Store.importJSON(reader.result);
           applyThemeAndFont();
-          renderTodayView();
-          renderBooksAndSettingsView();
+          rerenderCurrentTab();
           showToast('備份還原成功 ✓');
         } catch (err) {
           showToast(`還原失敗：${err.message}`);
@@ -1563,7 +1632,8 @@
     if (currentTab === 'tab-chant') renderChantView();
     if (currentTab === 'tab-schedule') renderScheduleView();
     if (currentTab === 'tab-exam') renderStatsView();
-    if (currentTab === 'tab-books') renderBooksAndSettingsView();
+    if (currentTab === 'tab-books') renderBooksView();
+    if (currentTab === 'tab-settings') renderSettingsView();
   }
 
   async function runAutoCloudSync(minIntervalMs = 0, opts = {}) {
@@ -1601,7 +1671,12 @@
     currentScheduleByBook.rxl = findInitialScheduleIdForBook('rxl');
 
     const settings = Store.getSettings();
-    currentBook = settings.activeBook === 'rxl' ? 'rxl' : 'gl';
+    const startPref = settings.startBook || 'last';
+    if (startPref === 'gl' || startPref === 'rxl') {
+      currentBook = startPref;
+    } else {
+      currentBook = settings.activeBook === 'rxl' ? 'rxl' : 'gl';
+    }
 
     const pill = $('sync-status-pill');
     pill.textContent = settings.gasUrl ? '準備同步…' : '離線本機';

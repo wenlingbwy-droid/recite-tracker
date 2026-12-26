@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>廣論恆星・經典背誦打卡</title>
-  <meta name="description" content="福智恆星經典背誦會考個人每日進度、三段遮罩背誦、單手打卡紀錄與會考計時工具（支援電腦網頁與手機 PWA）" />
+  <meta name="description" content="福智恆星經典背誦會考個人每日進度、常用隨誦、三段遮罩背誦、打卡紀錄與會考計時工具（支援電腦網頁與手機 PWA）" />
   <meta name="theme-color" content="#F5EFE4" id="meta-theme-color" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=1.6" />
+  <link rel="stylesheet" href="./css/style.css?v=1.7" />
 </head>
 <body>
   <div class="app-shell">
@@ -30,15 +30,23 @@
       </div>
       <div class="top-actions">
         <button class="sync-pill" id="sync-status-pill" type="button" title="點擊立即與 Google Sheets 同步">離線本機</button>
-        <button class="icon-btn" id="btn-theme-toggle" type="button" aria-label="切換深淺色模式" title="切換護眼/夜讀模式">
-          <span id="theme-icon">☾</span>
+        <button class="icon-btn mobile-menu-btn" id="btn-mobile-menu" type="button" aria-label="開啟功能選單" aria-expanded="false" aria-controls="app-nav">
+          <span aria-hidden="true">☰</span>
         </button>
       </div>
     </header>
 
+    <!-- 手機版選單遮罩 -->
+    <div class="nav-backdrop hidden" id="nav-backdrop" aria-hidden="true"></div>
+
     <div class="app-body">
-      <!-- 導覽列（手機為底部列，電腦網頁自動轉為左側側邊欄） -->
-      <nav class="bottom-nav" aria-label="主導覽">
+      <!-- 導覽選單（手機為右上角展開側抽屜，電腦網頁為左側常駐側邊欄） -->
+      <nav class="app-nav" id="app-nav" aria-label="主導覽">
+        <div class="mobile-drawer-header">
+          <span class="mobile-drawer-title">功能選單</span>
+          <button class="icon-btn" id="btn-close-menu" type="button" aria-label="關閉選單">✕</button>
+        </div>
+
         <div class="nav-items-wrap">
           <button class="nav-item active" data-tab="tab-today" type="button">
             <span class="nav-icon">📖</span>
@@ -58,7 +66,11 @@
           </button>
           <button class="nav-item" data-tab="tab-books" type="button">
             <span class="nav-icon">📚</span>
-            <span class="nav-text">書目・設定</span>
+            <span class="nav-text">會考書目</span>
+          </button>
+          <button class="nav-item" data-tab="tab-settings" type="button">
+            <span class="nav-icon">⚙</span>
+            <span class="nav-text">系統設定</span>
           </button>
         </div>
 
@@ -77,7 +89,6 @@
         <!-- ==================== TAB 1: 今日背誦 ==================== -->
         <section class="tab-panel active" id="tab-today" aria-label="今日背誦">
           <div class="today-layout">
-            <!-- 區塊 1：書目切換 + 日期列 + 串背範圍 -->
             <div class="today-header-group">
               <div class="book-switcher" id="today-book-switcher" role="tablist" aria-label="切換背誦書目">
                 <button class="book-pill active" data-book="gl" type="button" role="tab">
@@ -114,7 +125,6 @@
               </div>
             </div>
 
-            <!-- 區塊 2：進度條與次數摘要（電腦版居右上） -->
             <div class="today-progress-wrap">
               <div class="progress-card">
                 <div class="progress-top">
@@ -134,7 +144,6 @@
               </div>
             </div>
 
-            <!-- 區塊 3：遮罩工具列 + 原文閱讀卡片（電腦版居左主欄） -->
             <div class="today-reader-wrap">
               <div class="toolbar-row">
                 <div class="mask-tabs" id="mask-tabs" role="tablist" aria-label="記憶遮罩模式">
@@ -160,7 +169,6 @@
               </article>
             </div>
 
-            <!-- 區塊 4：打卡操作區 + 易錯筆記（電腦版為右側黏貼欄；手機版打卡列固定於底部拇指區） -->
             <div class="today-side-panel">
               <div class="thumb-bar" id="thumb-bar" aria-label="快速打卡操作列">
                 <button class="thumb-sub-btn" id="btn-rep-minus" type="button" aria-label="減少一次" title="修正 -1">−1</button>
@@ -193,11 +201,10 @@
             </div>
           </div>
 
-          <!-- 手機版底部預留給拇指打卡列的空間 -->
           <div class="thumb-spacer"></div>
         </section>
 
-        <!-- ==================== TAB 1.5: 常用隨誦（已熟背隨時複習） ==================== -->
+        <!-- ==================== TAB 2: 常用隨誦 ==================== -->
         <section class="tab-panel" id="tab-chant" aria-label="常用隨誦">
           <div class="chant-picker-header">
             <div>
@@ -207,10 +214,8 @@
             <button class="add-passage-btn" id="btn-open-add-chant" type="button">+ 新增隨誦</button>
           </div>
 
-          <!-- 書目選擇卡片網格 -->
           <div class="chant-grid" id="chant-grid" role="tablist" aria-label="選擇常用隨誦書目"></div>
 
-          <!-- 閱讀與計次雙欄佈局 -->
           <div class="chant-layout">
             <div class="chant-reader-wrap">
               <div class="chant-doc-header">
@@ -241,7 +246,6 @@
             </div>
 
             <div class="chant-side-panel">
-              <!-- 誦讀次數統計卡 -->
               <div class="card chant-stats-card">
                 <div class="chant-stats-row">
                   <div class="chant-stat-box">
@@ -260,7 +264,6 @@
                 </div>
               </div>
 
-              <!-- 隨誦計次操作列（手機固定於底部拇指區，電腦停駐右側欄） -->
               <div class="thumb-bar chant-thumb-bar" id="chant-thumb-bar" aria-label="隨誦計次操作列">
                 <button class="thumb-sub-btn" id="btn-chant-minus" type="button" aria-label="減少一次" title="修正 -1">−1</button>
                 <button class="thumb-main-btn" id="btn-chant-plus" type="button">
@@ -270,7 +273,6 @@
                 <button class="thumb-sub-btn accent-tint" id="btn-chant-plus5" type="button" aria-label="一次加五遍" title="批次 +5">+5</button>
               </div>
 
-              <!-- 隨誦心得／易錯筆記 -->
               <div class="note-card">
                 <div class="note-header">
                   <span class="setting-label" style="font-size: 13px;">誦讀筆記／易忘句備註</span>
@@ -289,7 +291,7 @@
           <div class="thumb-spacer"></div>
         </section>
 
-        <!-- ==================== TAB 2: 進度表 ==================== -->
+        <!-- ==================== TAB 3: 進度表 ==================== -->
         <section class="tab-panel" id="tab-schedule" aria-label="進度總覽">
           <div class="schedule-top-grid">
             <div class="book-switcher" id="sched-book-switcher" role="tablist" aria-label="切換進度表書目">
@@ -329,11 +331,10 @@
           <div class="schedule-list" id="schedule-list"></div>
         </section>
 
-        <!-- ==================== TAB 3: 會考・統計 ==================== -->
+        <!-- ==================== TAB 4: 會考・統計 ==================== -->
         <section class="tab-panel" id="tab-exam" aria-label="會考計時與打卡統計">
           <div class="two-col-grid">
             <div class="col-stack">
-              <!-- 會考模擬計時器 -->
               <div class="card exam-card">
                 <div class="card-header">
                   <h2 class="card-title">會考計時模擬考</h2>
@@ -382,7 +383,6 @@
                 <div class="exam-history" id="exam-history"></div>
               </div>
 
-              <!-- 最近打卡流水帳 -->
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">最近打卡紀錄</h2>
@@ -393,7 +393,6 @@
             </div>
 
             <div class="col-stack">
-              <!-- 四格統計 -->
               <div class="stats-grid">
                 <div class="stat-tile">
                   <span class="stat-tile-val" id="stat-streak">0</span>
@@ -413,7 +412,6 @@
                 </div>
               </div>
 
-              <!-- 打卡月曆熱度圖 -->
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">打卡月曆熱度圖</h2>
@@ -433,11 +431,10 @@
           </div>
         </section>
 
-        <!-- ==================== TAB 4: 書目・設定 ==================== -->
-        <section class="tab-panel" id="tab-books" aria-label="書目與設定">
+        <!-- ==================== TAB 5: 會考書目 ==================== -->
+        <section class="tab-panel" id="tab-books" aria-label="會考書目">
           <div class="two-col-grid">
             <div class="col-stack">
-              <!-- 個人會考書目總計（9,106 字） -->
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">個人會考書目（9,106 字）</h2>
@@ -446,18 +443,98 @@
                 <div class="progress-track" style="margin-bottom: 12px;">
                   <div class="progress-fill" id="books-progress-fill" style="width: 12%;"></div>
                 </div>
-                <p class="helper-text">點擊右側狀態標籤可依序切換：未開始 → 背誦中 → 已熟背。聽聞軌理（三）～（六）會同步進度表熟背狀態。</p>
+                <p class="helper-text">點擊右側狀態標籤可依序切換：未開始 → 背誦中 → 已熟背。已熟背之常用經論可直接點「去複習 ›」開啟全文。</p>
                 <div class="books-list" id="books-list"></div>
               </div>
+            </div>
 
-              <!-- 完整會考書目參考（可折疊） -->
-              <details class="card collapsible-card">
+            <div class="col-stack">
+              <details class="card collapsible-card" open>
                 <summary class="collapsible-summary">
                   <span>福智恆星會考成人組完整書目參考</span>
                   <span class="chevron">▾</span>
                 </summary>
                 <div class="catalog-content" id="exam-catalog-content"></div>
               </details>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 6: 系統設定 ==================== -->
+        <section class="tab-panel" id="tab-settings" aria-label="系統設定">
+          <div class="two-col-grid">
+            <div class="col-stack">
+              <!-- 外觀與閱讀設定 -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">外觀與閱讀設定</h2>
+                </div>
+
+                <div class="setting-row setting-row-col">
+                  <div>
+                    <div class="setting-label">介面配色主題</div>
+                    <div class="setting-sub">護眼暖米紙適合日間誦讀，深色夜讀適合睡前複習</div>
+                  </div>
+                  <div class="theme-choice-group" id="setting-theme-group" role="radiogroup" aria-label="介面配色主題">
+                    <button class="theme-choice-btn active" data-theme-val="light" type="button">☀ 護眼暖米紙</button>
+                    <button class="theme-choice-btn" data-theme-val="dark" type="button">☾ 深色夜讀</button>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-label">經文預設字體大小</div>
+                    <div class="setting-sub">同時套用於今日背誦與常用隨誦</div>
+                  </div>
+                  <div class="setting-font-step">
+                    <button class="mini-btn" id="btn-setting-font-dec" type="button">A-</button>
+                    <span class="setting-font-val" id="setting-font-val">22px</span>
+                    <button class="mini-btn" id="btn-setting-font-inc" type="button">A+</button>
+                  </div>
+                </div>
+
+                <div class="font-preview-box" id="setting-font-preview">
+                  於殷重修起療病想者。猶如病者‧見若不服醫所配藥‧病則不瘥‧即便飲服。
+                </div>
+              </div>
+
+              <!-- 背誦與互動偏好 -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">背誦與互動偏好</h2>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-label">每日預設目標遍數</div>
+                    <div class="setting-sub">《廣論》平日新進度的目標次數</div>
+                  </div>
+                  <input type="number" class="setting-num-input" id="setting-target-reps" min="1" max="100" value="10" />
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-label">開啟網站預設書目</div>
+                    <div class="setting-sub">決定開啟「今日背誦」時預設顯示哪部書</div>
+                  </div>
+                  <select class="setting-select" id="setting-start-book" aria-label="開啟網站預設書目">
+                    <option value="last">記住上次</option>
+                    <option value="gl">《廣論》聽聞軌理</option>
+                    <option value="rxl">《入菩薩行論》</option>
+                  </select>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-label">按鈕觸覺震動回饋</div>
+                    <div class="setting-sub">支援行動裝置點擊 +1 時輕微震動</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="setting-haptic" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </div>
             </div>
 
             <div class="col-stack">
@@ -478,30 +555,6 @@
                 </div>
               </div>
 
-              <!-- 偏好設定 -->
-              <div class="card">
-                <div class="card-header">
-                  <h2 class="card-title">背誦偏好設定</h2>
-                </div>
-                <div class="setting-row">
-                  <div>
-                    <div class="setting-label">每日預設目標遍數</div>
-                    <div class="setting-sub">《廣論》平日新進度的目標次數</div>
-                  </div>
-                  <input type="number" class="setting-num-input" id="setting-target-reps" min="1" max="100" value="10" />
-                </div>
-                <div class="setting-row">
-                  <div>
-                    <div class="setting-label">按鈕觸覺震動回饋</div>
-                    <div class="setting-sub">支援行動裝置點擊 +1 時輕微震動</div>
-                  </div>
-                  <label class="switch">
-                    <input type="checkbox" id="setting-haptic" checked />
-                    <span class="slider"></span>
-                  </label>
-                </div>
-              </div>
-
               <!-- 備份與 CSV 匯出 -->
               <div class="card">
                 <div class="card-header">
@@ -514,6 +567,16 @@
                   <button class="btn btn-outline btn-sm" id="btn-export-logs-csv" type="button">匯出打卡紀錄 CSV</button>
                 </div>
                 <input type="file" id="import-file-input" accept=".json" class="hidden" />
+              </div>
+
+              <!-- 系統版本與快取維護 -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">系統資訊</h2>
+                  <span class="badge badge-accent" id="setting-version-badge">v1.7</span>
+                </div>
+                <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
+                <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
               </div>
             </div>
           </div>
@@ -563,11 +626,11 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=1.6"></script>
-  <script src="./js/data_rxl.js?v=1.6"></script>
-  <script src="./js/data_chants.js?v=1.6"></script>
-  <script src="./js/mask.js?v=1.6"></script>
-  <script src="./js/store.js?v=1.6"></script>
-  <script src="./js/app.js?v=1.6"></script>
+  <script src="./js/data.js?v=1.7"></script>
+  <script src="./js/data_rxl.js?v=1.7"></script>
+  <script src="./js/data_chants.js?v=1.7"></script>
+  <script src="./js/mask.js?v=1.7"></script>
+  <script src="./js/store.js?v=1.7"></script>
+  <script src="./js/app.js?v=1.7"></script>
 </body>
 </html>
