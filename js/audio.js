@@ -13,10 +13,248 @@ window.ReciteAudio = (() => {
   const audioEl = new Audio();
   audioEl.preload = 'auto';
 
+  const previewAudioEl = new Audio();
+  previewAudioEl.preload = 'auto';
+
   const blobUrlCache = new Map(); // fileId -> objectURL
   let loopDelayTimer = null;
   let onStateChange = () => {};
   let onComplete = () => {};
+  let onRecordChange = () => {};
+
+  // 錄音器狀態
+  let mediaRecorder = null;
+  let mediaStream = null;
+  let recordedChunks = [];
+  let recordTimer = null;
+  let recordDiscarded = false;
+  let recordLabelHint = '';
+
+  const recState = {
+    scheduleId: null,
+    status: 'idle', // 'idle' | 'recording' | 'preview'
+    elapsedSec: 0,
+    blob: null,
+    filename: '',
+    mimeType: '',
+    previewUrl: null,
+    previewPlaying: false
+  };
+
+  function emitRecState() {
+    onRecordChange({
+      scheduleId: recState.scheduleId,
+      status: recState.status,
+      elapsedSec: recState.elapsedSec,
+      filename: recState.filename,
+      hasRecording: Boolean(recState.blob),
+      previewPlaying: recState.previewPlaying
+    });
+  }
+
+  function stopMicStream() {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach((t) => {
+        try { t.stop(); } catch (_) {}
+      });
+      mediaStream = null;
+    }
+    if (recordTimer) {
+      clearInterval(recordTimer);
+      recordTimer = null;
+    }
+  }
+
+  function clearPreviewAudio() {
+    previewAudioEl.pause();
+    previewAudioEl.removeAttribute('src');
+    if (recState.previewUrl) {
+      URL.revokeObjectURL(recState.previewUrl);
+      recState.previewUrl = null;
+    }
+    recState.previewPlaying = false;
+  }
+
+  function pickSupportedMime() {
+    if (typeof MediaRecorder === 'undefined') return { mime: '', ext: 'm4a' };
+    const candidates = [
+      { mime: 'audio/mp4;codecs=mp4a.40.2', ext: 'm4a' },
+      { mime: 'audio/mp4', ext: 'm4a' },
+      { mime: 'audio/webm;codecs=opus', ext: 'webm' },
+      { mime: 'audio/webm', ext: 'webm' },
+      { mime: 'audio/ogg;codecs=opus', ext: 'ogg' }
+    ];
+    for (const c of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(c.mime)) return c;
+      } catch (_) {}
+    }
+    return { mime: '', ext: 'm4a' };
+  }
+
+  async function startRecording(scheduleId, labelHint = '') {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('目前瀏覽器不支援麥克風錄音（請使用 HTTPS 網頁或 Chrome／Safari）');
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      throw new Error('此裝置瀏覽器不支援網頁錄音功能，請改用「上傳音檔」');
+    }
+
+    stop();
+    discardRecording();
+
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+        throw new Error('未允許麥克風權限，請在瀏覽器設定中開啟此網站的麥克風權限');
+      }
+      throw new Error('無法開啟麥克風，請確認裝置已連接麥克風');
+    }
+
+    mediaStream = stream;
+    recordedChunks = [];
+    recordDiscarded = false;
+    recordLabelHint = String(labelHint || scheduleId).replace(/[\\/:*?"<>|\s]+/g, '_');
+
+    const picked = pickSupportedMime();
+    try {
+      mediaRecorder = picked.mime
+        ? new MediaRecorder(stream, { mimeType: picked.mime })
+        : new MediaRecorder(stream);
+    } catch (_) {
+      mediaRecorder = new MediaRecorder(stream);
+    }
+
+    const actualMime = mediaRecorder.mimeType || picked.mime || 'audio/mp4';
+    const ext = actualMime.includes('webm') ? 'webm' : actualMime.includes('ogg') ? 'ogg' : 'm4a';
+
+    recState.scheduleId = scheduleId;
+    recState.status = 'recording';
+    recState.elapsedSec = 0;
+    recState.blob = null;
+    recState.mimeType = actualMime;
+    recState.filename = `${recordLabelHint}_錄音.${ext}`;
+    emitRecState();
+
+    mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        recordedChunks.push(ev.data);
+      }
+    };
+
+    mediaRecorder.onstop = () => {
+      stopMicStream();
+      if (recordDiscarded || recordedChunks.length === 0) {
+        recState.status = 'idle';
+        recState.scheduleId = null;
+        recState.blob = null;
+        emitRecState();
+        return;
+      }
+      const blob = new Blob(recordedChunks, { type: actualMime });
+      recState.blob = blob;
+      recState.previewUrl = URL.createObjectURL(blob);
+      recState.status = 'preview';
+      recState.previewPlaying = false;
+      emitRecState();
+    };
+
+    mediaRecorder.start(500);
+    recordTimer = setInterval(() => {
+      recState.elapsedSec += 1;
+      emitRecState();
+      // 安全上限 10 分鐘（避免超過 GAS 15MB 傳輸上限）
+      if (recState.elapsedSec >= 600) {
+        stopRecording();
+      }
+    }, 1000);
+  }
+
+  function stopRecording() {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      try {
+        mediaRecorder.stop();
+      } catch (_) {
+        stopMicStream();
+      }
+    } else {
+      stopMicStream();
+    }
+  }
+
+  function discardRecording() {
+    recordDiscarded = true;
+    clearPreviewAudio();
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      try { mediaRecorder.stop(); } catch (_) {}
+    }
+    stopMicStream();
+    mediaRecorder = null;
+    recordedChunks = [];
+    recState.scheduleId = null;
+    recState.status = 'idle';
+    recState.elapsedSec = 0;
+    recState.blob = null;
+    recState.filename = '';
+    emitRecState();
+  }
+
+  function togglePreviewPlay() {
+    if (recState.status !== 'preview' || !recState.previewUrl) return;
+    if (recState.previewPlaying) {
+      previewAudioEl.pause();
+      recState.previewPlaying = false;
+      emitRecState();
+    } else {
+      stop();
+      if (previewAudioEl.src !== recState.previewUrl) {
+        previewAudioEl.src = recState.previewUrl;
+      }
+      previewAudioEl.currentTime = 0;
+      previewAudioEl.play()
+        .then(() => {
+          recState.previewPlaying = true;
+          emitRecState();
+        })
+        .catch(() => {});
+    }
+  }
+
+  previewAudioEl.addEventListener('ended', () => {
+    recState.previewPlaying = false;
+    emitRecState();
+  });
+
+  async function uploadRecordedAudio() {
+    if (recState.status !== 'preview' || !recState.blob || !recState.scheduleId) {
+      throw new Error('尚無可上傳的錄音');
+    }
+    clearPreviewAudio();
+    const sid = recState.scheduleId;
+    let fileObj;
+    try {
+      fileObj = new File([recState.blob], recState.filename, { type: recState.mimeType || 'audio/mp4' });
+    } catch (_) {
+      fileObj = recState.blob;
+      fileObj.name = recState.filename;
+    }
+    const res = await uploadAudio(sid, fileObj);
+    discardRecording();
+    return res;
+  }
+
+  function getRecordState() {
+    return {
+      scheduleId: recState.scheduleId,
+      status: recState.status,
+      elapsedSec: recState.elapsedSec,
+      filename: recState.filename,
+      hasRecording: Boolean(recState.blob),
+      previewPlaying: recState.previewPlaying
+    };
+  }
 
   const state = {
     scheduleId: null,
@@ -323,9 +561,10 @@ window.ReciteAudio = (() => {
     return { ...state };
   }
 
-  function setListeners({ onChange, onDone }) {
+  function setListeners({ onChange, onDone, onRecord }) {
     if (onChange) onStateChange = onChange;
     if (onDone) onComplete = onDone;
+    if (onRecord) onRecordChange = onRecord;
   }
 
   return {
@@ -336,6 +575,12 @@ window.ReciteAudio = (() => {
     seekTo,
     cycleSpeed,
     getState,
+    startRecording,
+    stopRecording,
+    discardRecording,
+    togglePreviewPlay,
+    uploadRecordedAudio,
+    getRecordState,
     setListeners
   };
 })();

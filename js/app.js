@@ -9,7 +9,7 @@
   const DataRXL = window.ReciteDataRXL;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.0';
+  const APP_VERSION = 'v2.1';
 
   // 音檔上傳狀態
   let audioUploadTargetId = null;
@@ -562,6 +562,7 @@
 
     const prog = Store.getProgress(scheduleId);
     const aState = AudioCtrl ? AudioCtrl.getState() : { status: 'idle', speed: 1.0 };
+    const rState = AudioCtrl ? AudioCtrl.getRecordState() : { status: 'idle' };
     const isUploading = uploadingScheduleId === scheduleId;
 
     el.dataset.scheduleId = scheduleId;
@@ -571,11 +572,50 @@
       return;
     }
 
+    // 錄音中狀態
+    if (rState.scheduleId === scheduleId && rState.status === 'recording') {
+      el.innerHTML = `
+        <div class="audio-rec-banner">
+          <div class="audio-rec-indicator">
+            <span class="rec-dot" aria-hidden="true"></span>
+            <span>錄音中 ${formatAudioTime(rState.elapsedSec)}</span>
+          </div>
+          <div class="audio-empty-actions">
+            <button class="btn btn-primary btn-sm" data-audio-rec-stop type="button">⏹ 停止錄音</button>
+            <button class="btn btn-secondary btn-sm" data-audio-rec-discard type="button">取消</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // 錄音完成試聽與上傳雲端確認狀態
+    if (rState.scheduleId === scheduleId && rState.status === 'preview') {
+      el.innerHTML = `
+        <div class="audio-preview-box">
+          <div class="audio-preview-top">
+            <span>🎙 已錄製完成（${formatAudioTime(rState.elapsedSec)}）</span>
+            <span class="badge badge-subtle">可先試聽再上傳</span>
+          </div>
+          <div class="audio-preview-actions">
+            <button class="btn btn-secondary btn-sm" data-audio-rec-preview type="button">${rState.previewPlaying ? '⏸ 暫停試聽' : '▶ 試聽'}</button>
+            <button class="btn btn-primary btn-sm" data-audio-rec-upload="${scheduleId}" type="button">⬆ 上傳至雲端</button>
+            <button class="btn btn-outline btn-sm" data-audio-rec-start="${scheduleId}" type="button">🔄 重錄</button>
+            <button class="btn btn-outline btn-sm" data-audio-rec-discard type="button">捨棄</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
     if (!prog.audio_file_id) {
       el.innerHTML = `
         <div class="audio-empty-row">
           <span class="audio-empty-lbl">🎧 本段尚無念誦音檔</span>
-          <button class="btn btn-outline btn-sm" data-audio-upload="${scheduleId}" type="button">⬆ 上傳音檔</button>
+          <div class="audio-empty-actions">
+            <button class="btn btn-primary btn-sm" data-audio-rec-start="${scheduleId}" type="button">🎙 錄音</button>
+            <button class="btn btn-outline btn-sm" data-audio-upload="${scheduleId}" type="button">⬆ 上傳音檔</button>
+          </div>
         </div>
       `;
       return;
@@ -608,6 +648,7 @@
         </div>
         <div class="audio-header-actions">
           <button class="mini-btn" data-audio-speed type="button" title="切換播放速度">${aState.speed}x</button>
+          <button class="mini-btn" data-audio-rec-start="${scheduleId}" type="button" title="重新錄音">🎙</button>
           <button class="mini-btn" data-audio-upload="${scheduleId}" type="button" title="更換音檔">⬆</button>
           <button class="mini-btn" data-audio-remove="${scheduleId}" type="button" title="移除音檔連結">✕</button>
         </div>
@@ -1651,8 +1692,61 @@
     $('btn-save-audio-folder').addEventListener('click', saveAudioFolder);
     $('setting-audio-folder').addEventListener('change', saveAudioFolder);
 
-    // 共用音檔上傳與播放事件（今日背誦 ＋ 常用隨誦）
+    // 共用音檔上傳、錄音與播放事件（今日背誦 ＋ 常用隨誦）
     const handleAudioCardClick = async (e) => {
+      const recStartBtn = e.target.closest('[data-audio-rec-start]');
+      if (recStartBtn && AudioCtrl) {
+        if (!(Store.getSettings().gasUrl || '').trim()) {
+          showToast('請先至「系統設定」設定 Google Sheets 雲端同步網址');
+          switchTab('tab-settings');
+          return;
+        }
+        const sid = recStartBtn.dataset.audioRecStart;
+        const sched = Store.getScheduleById(sid);
+        const hint = sched ? `${sched.section}_${sched.date_label || ''}` : sid;
+        triggerHaptic(14);
+        try {
+          await AudioCtrl.startRecording(sid, hint);
+        } catch (err) {
+          showToast(err.message || '無法開始錄音');
+        }
+        return;
+      }
+
+      if (e.target.closest('[data-audio-rec-stop]') && AudioCtrl) {
+        triggerHaptic(14);
+        AudioCtrl.stopRecording();
+        return;
+      }
+
+      if (e.target.closest('[data-audio-rec-preview]') && AudioCtrl) {
+        AudioCtrl.togglePreviewPlay();
+        return;
+      }
+
+      if (e.target.closest('[data-audio-rec-discard]') && AudioCtrl) {
+        AudioCtrl.discardRecording();
+        showToast('已取消錄音');
+        return;
+      }
+
+      const recUploadBtn = e.target.closest('[data-audio-rec-upload]');
+      if (recUploadBtn && AudioCtrl) {
+        const sid = recUploadBtn.dataset.audioRecUpload;
+        uploadingScheduleId = sid;
+        refreshVisibleAudioCards();
+        try {
+          const res = await AudioCtrl.uploadRecordedAudio();
+          showToast(`錄音「${res.file_name}」已上傳至雲端 ✓`);
+        } catch (err) {
+          showToast(`上傳失敗：${err.message}`);
+        } finally {
+          uploadingScheduleId = null;
+          refreshVisibleAudioCards();
+        }
+        return;
+      }
+
       const uploadBtn = e.target.closest('[data-audio-upload]');
       if (uploadBtn) {
         if (!(Store.getSettings().gasUrl || '').trim()) {
@@ -1754,6 +1848,9 @@
         },
         onDone: ({ targetRounds }) => {
           showToast(`音檔已播放完畢（共 ${targetRounds} 次）✓`);
+        },
+        onRecord: () => {
+          refreshVisibleAudioCards();
         }
       });
     }

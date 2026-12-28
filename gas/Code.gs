@@ -10,7 +10,7 @@
  * 更新現有部署步驟（網址不變，但因新增 Google Drive 權限，更新時請重新授予一次存取權）：
  * 1. 開啟原本的 Google 試算表 →「擴充功能」→「Apps Script」。
  * 2. 全選覆蓋本檔案程式碼並按 Ctrl+S 儲存。
- * 3. 點上方工具列「執行」先執行一次 authorizeDrive_ 函式（或在部署時授權），完成 Google Drive 存取授權。
+ * 3. 點上方工具列「執行」先執行一次 authorizeDrive 函式（或在部署時授權），完成 Google Drive 存取授權。
  * 4. 點右上角「部署」→「管理部署作業」→ 點目前部署右側「鉛筆（編輯）」→ 版本改選「建立新版本」→「部署」。
  */
 
@@ -41,7 +41,7 @@ const SETTING_HEADERS = [
 /**
  * 首次更新 v2.0 時可在 Apps Script 編輯器手動按「執行」觸發 Google Drive 授權視窗
  */
-function authorizeDrive_() {
+function authorizeDrive() {
   DriveApp.getRootFolder().getName();
   Logger.log('Google Drive 授權成功！');
 }
