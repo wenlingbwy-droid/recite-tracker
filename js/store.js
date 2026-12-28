@@ -12,6 +12,7 @@ window.ReciteStore = (() => {
   let pendingScheduleIds = new Set();
   let pendingLogIds = new Set();
   let pendingBookIds = new Set();
+  let pendingSettingsDirty = false;
   let lastPullAt = 0;
   let isPulling = false;
   let onSyncStateChange = () => {};
@@ -39,13 +40,14 @@ window.ReciteStore = (() => {
       customSchedules: [], // 自訂背誦段落
       booksStatus,
       examRecords: [],     // [{ timestamp, label, limitSec, elapsedSec, deductions, passed }]
-      pendingSync: { scheduleIds: [], logIds: [], bookIds: [] },
+      pendingSync: { scheduleIds: [], logIds: [], bookIds: [], settingsDirty: false },
       settings: {
         theme: 'light',
         fontSize: 22,
         defaultTargetReps: 10,
         haptic: true,
         gasUrl: '',
+        audioDriveFolder: '',
         activeBook: 'gl',
         startBook: 'last'
       }
@@ -210,13 +212,15 @@ window.ReciteStore = (() => {
     (state.pendingSync.scheduleIds || []).forEach((id) => pendingScheduleIds.add(id));
     (state.pendingSync.logIds || []).forEach((id) => pendingLogIds.add(id));
     (state.pendingSync.bookIds || []).forEach((id) => pendingBookIds.add(id));
+    pendingSettingsDirty = Boolean(state.pendingSync.settingsDirty);
   }
 
   function persistPendingQueue() {
     state.pendingSync = {
       scheduleIds: Array.from(pendingScheduleIds),
       logIds: Array.from(pendingLogIds),
-      bookIds: Array.from(pendingBookIds)
+      bookIds: Array.from(pendingBookIds),
+      settingsDirty: pendingSettingsDirty
     };
     saveLocal();
   }
@@ -228,6 +232,8 @@ window.ReciteStore = (() => {
       is_done: Boolean(p && p.is_done),
       is_weak: Boolean(p && p.is_weak),
       note: p && p.note ? p.note : '',
+      audio_file_id: p && p.audio_file_id ? String(p.audio_file_id) : '',
+      audio_name: p && p.audio_name ? String(p.audio_name) : '',
       updated_at: p ? p.updated_at : null
     };
   }
@@ -244,10 +250,20 @@ window.ReciteStore = (() => {
     return state.settings;
   }
 
-  function updateSettings(patch) {
+  function updateSettings(patch, opts = {}) {
     state.settings = { ...state.settings, ...patch };
     saveLocal();
+    if (opts.syncToCloud) {
+      queueCloudSync(null, null, null, true);
+    }
     return state.settings;
+  }
+
+  function buildCloudSettingsPayload() {
+    return {
+      defaultTargetReps: Number(state.settings.defaultTargetReps || 10),
+      audioDriveFolder: String(state.settings.audioDriveFolder || '').trim()
+    };
   }
 
   function setSyncListener(fn) {
@@ -272,11 +288,12 @@ window.ReciteStore = (() => {
       }));
   }
 
-  function queueCloudSync(scheduleId, logId, bookId) {
+  function queueCloudSync(scheduleId, logId, bookId, settingsChanged = false) {
     if (!state.settings.gasUrl) return;
     if (scheduleId) pendingScheduleIds.add(scheduleId);
     if (logId) pendingLogIds.add(logId);
     if (bookId) pendingBookIds.add(bookId);
+    if (settingsChanged) pendingSettingsDirty = true;
     persistPendingQueue();
 
     emitSyncState('syncing', '待同步…');
@@ -297,9 +314,11 @@ window.ReciteStore = (() => {
     const schedIdsToSend = Array.from(pendingScheduleIds);
     const logIdsToSend = Array.from(pendingLogIds);
     const bookIdsToSend = Array.from(pendingBookIds);
+    const sendSettings = pendingSettingsDirty;
     pendingScheduleIds.clear();
     pendingLogIds.clear();
     pendingBookIds.clear();
+    pendingSettingsDirty = false;
     persistPendingQueue();
 
     const schedulesPayload = schedIdsToSend
@@ -319,7 +338,9 @@ window.ReciteStore = (() => {
           total_reps: p.total_reps,
           is_done: p.is_done,
           is_weak: p.is_weak,
-          note: p.note
+          note: p.note,
+          audio_file_id: p.audio_file_id,
+          audio_name: p.audio_name
         };
       })
       .filter(Boolean);
@@ -330,23 +351,26 @@ window.ReciteStore = (() => {
       .filter(Boolean);
 
     const booksPayload = bookIdsToSend.length > 0 ? buildBooksPayload(bookIdsToSend) : [];
+    const settingsPayload = sendSettings ? buildCloudSettingsPayload() : null;
 
-    if (schedulesPayload.length === 0 && logsPayload.length === 0 && booksPayload.length === 0) {
+    if (schedulesPayload.length === 0 && logsPayload.length === 0 && booksPayload.length === 0 && !settingsPayload) {
       emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
       return { ok: true };
     }
 
     emitSyncState('syncing', '同步中…');
     try {
+      const bodyObj = {
+        action: 'sync',
+        schedules: schedulesPayload,
+        logs: logsPayload,
+        books: booksPayload
+      };
+      if (settingsPayload) bodyObj.settings = settingsPayload;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'sync',
-          schedules: schedulesPayload,
-          logs: logsPayload,
-          books: booksPayload
-        })
+        body: JSON.stringify(bodyObj)
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
@@ -356,6 +380,7 @@ window.ReciteStore = (() => {
       schedIdsToSend.forEach((id) => pendingScheduleIds.add(id));
       logIdsToSend.forEach((id) => pendingLogIds.add(id));
       bookIdsToSend.forEach((id) => pendingBookIds.add(id));
+      if (sendSettings) pendingSettingsDirty = true;
       persistPendingQueue();
       emitSyncState('error', '同步待重試');
       return { ok: false, error: err.message };
@@ -382,10 +407,13 @@ window.ReciteStore = (() => {
           total_reps: p.total_reps,
           is_done: p.is_done,
           is_weak: p.is_weak,
-          note: p.note
+          note: p.note,
+          audio_file_id: p.audio_file_id,
+          audio_name: p.audio_name
         };
       });
       const booksPayload = buildBooksPayload();
+      const settingsPayload = buildCloudSettingsPayload();
 
       const res = await fetch(url, {
         method: 'POST',
@@ -394,13 +422,15 @@ window.ReciteStore = (() => {
           action: 'full_sync',
           schedules: schedulesPayload,
           logs: state.logs,
-          books: booksPayload
+          books: booksPayload,
+          settings: settingsPayload
         })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       pendingScheduleIds.clear();
       pendingLogIds.clear();
       pendingBookIds.clear();
+      pendingSettingsDirty = false;
       persistPendingQueue();
       emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
       return { ok: true };
@@ -477,10 +507,25 @@ window.ReciteStore = (() => {
             is_done: row.is_done === true || row.is_done === 'TRUE' || row.is_done === 'true',
             is_weak: row.is_weak === true || row.is_weak === 'TRUE' || row.is_weak === 'true',
             note: row.note ? String(row.note) : '',
+            audio_file_id: row.audio_file_id ? String(row.audio_file_id).trim() : '',
+            audio_name: row.audio_name ? String(row.audio_name).trim() : '',
             updated_at: new Date().toISOString()
           };
           updatedCount++;
         });
+      }
+
+      // 還原雲端系統設定（每日預設目標遍數、音檔雲端資料夾路徑）
+      if (data.settings && typeof data.settings === 'object' && !pendingSettingsDirty) {
+        if (data.settings.defaultTargetReps !== undefined && data.settings.defaultTargetReps !== '') {
+          const parsedReps = Number(data.settings.defaultTargetReps);
+          if (!isNaN(parsedReps) && parsedReps >= 1 && parsedReps <= 100) {
+            state.settings.defaultTargetReps = parsedReps;
+          }
+        }
+        if (data.settings.audioDriveFolder !== undefined) {
+          state.settings.audioDriveFolder = String(data.settings.audioDriveFolder || '').trim();
+        }
       }
 
       // 還原會考書目狀態（Books 工作表）
@@ -534,7 +579,7 @@ window.ReciteStore = (() => {
     if (syncTimer) {
       return { ok: false, reason: 'local_busy' };
     }
-    if (pendingScheduleIds.size > 0 || pendingLogIds.size > 0 || pendingBookIds.size > 0) {
+    if (pendingScheduleIds.size > 0 || pendingLogIds.size > 0 || pendingBookIds.size > 0 || pendingSettingsDirty) {
       await flushCloudSync();
     }
     return pullFromCloud({ isAuto: true });
@@ -655,6 +700,24 @@ window.ReciteStore = (() => {
     saveLocal();
     queueCloudSync(scheduleId, null, null);
     return updated;
+  }
+
+  function saveAudioInfo(scheduleId, fileId, fileName) {
+    const prev = getProgress(scheduleId);
+    const updated = {
+      ...prev,
+      audio_file_id: String(fileId || '').trim(),
+      audio_name: String(fileName || '').trim(),
+      updated_at: new Date().toISOString()
+    };
+    state.progress[scheduleId] = updated;
+    saveLocal();
+    queueCloudSync(scheduleId, null, null);
+    return updated;
+  }
+
+  function clearAudioInfo(scheduleId) {
+    return saveAudioInfo(scheduleId, '', '');
   }
 
   function addCustomSchedule({ book, section, target_date, content, isChant }) {
@@ -1022,6 +1085,8 @@ window.ReciteStore = (() => {
     toggleDone,
     toggleWeak,
     saveNote,
+    saveAudioInfo,
+    clearAudioInfo,
     addCustomSchedule,
     cycleBookStatus,
     getBookEffectiveStatus,

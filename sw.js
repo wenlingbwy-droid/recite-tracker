@@ -1,16 +1,17 @@
-const CACHE_NAME = 'recite-tracker-v1.9';
+const CACHE_NAME = 'recite-tracker-v2.0';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icons/icon.svg',
-  './css/style.css?v=1.9',
-  './js/data.js?v=1.9',
-  './js/data_rxl.js?v=1.9',
-  './js/data_chants.js?v=1.9',
-  './js/mask.js?v=1.9',
-  './js/store.js?v=1.9',
-  './js/app.js?v=1.9'
+  './css/style.css?v=2.0',
+  './js/data.js?v=2.0',
+  './js/data_rxl.js?v=2.0',
+  './js/data_chants.js?v=2.0',
+  './js/mask.js?v=2.0',
+  './js/store.js?v=2.0',
+  './js/audio.js?v=2.0',
+  './js/app.js?v=2.0'
 ];
 
 self.addEventListener('install', (event) => {
@@ -24,7 +25,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== 'recite-audio-cache-v1')
+          .map((k) => caches.delete(k))
       )
     )
   );

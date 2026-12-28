@@ -1,0 +1,341 @@
+/**
+ * 背誦音檔管理引擎（js/audio.js）
+ * - 上傳音檔至 Google Drive（經由 GAS API）
+ * - 透過 GAS 安全讀取音檔並快取為本機 Blob（避免 iOS Safari / 跨域封鎖）
+ * - 支援播放 1 次、5 次、10 次循環播放、語速調整、進度拖曳與暫停／停止
+ */
+
+window.ReciteAudio = (() => {
+  const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB 上限（確保 GAS 穩定傳輸）
+  const AUDIO_CACHE_NAME = 'recite-audio-cache-v1';
+  const LOOP_PAUSE_MS = 700;
+
+  const audioEl = new Audio();
+  audioEl.preload = 'auto';
+
+  const blobUrlCache = new Map(); // fileId -> objectURL
+  let loopDelayTimer = null;
+  let onStateChange = () => {};
+  let onComplete = () => {};
+
+  const state = {
+    scheduleId: null,
+    fileId: null,
+    status: 'idle', // 'idle' | 'loading' | 'playing' | 'paused'
+    currentRound: 0,
+    targetRounds: 1,
+    speed: 1.0,
+    currentTime: 0,
+    duration: 0
+  };
+
+  function emitState() {
+    onStateChange({ ...state });
+  }
+
+  function clearLoopTimer() {
+    if (loopDelayTimer) {
+      clearTimeout(loopDelayTimer);
+      loopDelayTimer = null;
+    }
+  }
+
+  function base64ToBlob(base64, mimeType) {
+    const binary = atob(base64);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mimeType || 'audio/mpeg' });
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const idx = result.indexOf(',');
+        resolve(idx >= 0 ? result.slice(idx + 1) : result);
+      };
+      reader.onerror = () => reject(new Error('讀取本機音檔失敗'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function saveBlobToCache(fileId, blob) {
+    const objectUrl = URL.createObjectURL(blob);
+    const oldUrl = blobUrlCache.get(fileId);
+    if (oldUrl) URL.revokeObjectURL(oldUrl);
+    blobUrlCache.set(fileId, objectUrl);
+
+    if ('caches' in window) {
+      try {
+        const cache = await caches.open(AUDIO_CACHE_NAME);
+        await cache.put(
+          `https://recite-audio.local/${encodeURIComponent(fileId)}`,
+          new Response(blob, { headers: { 'Content-Type': blob.type || 'audio/mpeg' } })
+        );
+      } catch (_) {}
+    }
+    return objectUrl;
+  }
+
+  async function getCachedBlobUrl(fileId) {
+    if (blobUrlCache.has(fileId)) {
+      return blobUrlCache.get(fileId);
+    }
+    if ('caches' in window) {
+      try {
+        const cache = await caches.open(AUDIO_CACHE_NAME);
+        const resp = await cache.match(`https://recite-audio.local/${encodeURIComponent(fileId)}`);
+        if (resp) {
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          blobUrlCache.set(fileId, url);
+          return url;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async function fetchAudioBlobUrl(fileId) {
+    const cached = await getCachedBlobUrl(fileId);
+    if (cached) return cached;
+
+    const Store = window.ReciteStore;
+    const gasUrl = (Store.getSettings().gasUrl || '').trim();
+    if (!gasUrl) {
+      throw new Error('請先至「系統設定」填入 Google Sheets 雲端同步網址');
+    }
+
+    const sep = gasUrl.includes('?') ? '&' : '?';
+    const res = await fetch(`${gasUrl}${sep}action=get_audio&file_id=${encodeURIComponent(fileId)}`);
+    if (!res.ok) throw new Error(`下載音檔失敗（HTTP ${res.status}）`);
+    const data = await res.json();
+    if (!data || !data.ok || !data.base64) {
+      throw new Error((data && data.error) || '無法讀取雲端音檔，請確認 GAS 已升級至 v2.0 並授權 Google Drive');
+    }
+
+    const blob = base64ToBlob(data.base64, data.mime_type || 'audio/mpeg');
+    return saveBlobToCache(fileId, blob);
+  }
+
+  async function uploadAudio(scheduleId, file) {
+    if (!file) throw new Error('請選擇音檔');
+    if (file.size > MAX_FILE_BYTES) {
+      throw new Error('音檔大小超過 15 MB，建議改用 .m4a 或 .mp3 壓縮格式再上傳');
+    }
+
+    const Store = window.ReciteStore;
+    const settings = Store.getSettings();
+    const gasUrl = (settings.gasUrl || '').trim();
+    if (!gasUrl) {
+      throw new Error('尚未設定 Google Sheets 雲端同步網址，請先至「系統設定」完成設定');
+    }
+
+    const base64 = await fileToBase64(file);
+    const sched = Store.getScheduleById(scheduleId);
+    const prog = Store.getProgress(scheduleId);
+    const scheduleRow = sched
+      ? {
+          id: sched.id,
+          book: sched.book,
+          section: sched.section,
+          target_date: sched.target_date,
+          type: sched.type,
+          content: sched.content || sched.summary || '',
+          char_count: sched.char_count,
+          target_reps: Store.getTargetReps(sched),
+          total_reps: prog.total_reps,
+          is_done: prog.is_done,
+          is_weak: prog.is_weak,
+          note: prog.note
+        }
+      : null;
+
+    const res = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'upload_audio',
+        schedule_id: scheduleId,
+        folder_id: settings.audioDriveFolder || '',
+        filename: file.name || `${scheduleId}.m4a`,
+        mime_type: file.type || 'audio/mpeg',
+        base64,
+        schedule_row: scheduleRow
+      })
+    });
+    if (!res.ok) throw new Error(`上傳失敗（HTTP ${res.status}）`);
+    const data = await res.json();
+    if (!data || !data.ok || !data.file_id) {
+      throw new Error((data && data.error) || '雲端上傳失敗，請確認 GAS 已更新至 v2.0 並授權 Google Drive');
+    }
+
+    // 立即快取剛上傳的本機音檔，馬上按播放不用重新下載
+    await saveBlobToCache(data.file_id, file);
+    Store.saveAudioInfo(scheduleId, data.file_id, data.file_name || file.name);
+    return data;
+  }
+
+  async function playTimes(scheduleId, fileId, repeatCount = 1) {
+    if (!fileId) throw new Error('此進度尚未綁定音檔');
+    clearLoopTimer();
+    audioEl.pause();
+
+    state.scheduleId = scheduleId;
+    state.fileId = fileId;
+    state.targetRounds = Math.max(1, Number(repeatCount) || 1);
+    state.currentRound = 1;
+    state.currentTime = 0;
+
+    // 先檢查是否已有快取（有快取時可在同一點擊事件內同步播放，對 iOS Safari 最友善）
+    const cachedUrl = await getCachedBlobUrl(fileId);
+    let urlToPlay = cachedUrl;
+
+    if (!urlToPlay) {
+      state.status = 'loading';
+      emitState();
+      try {
+        urlToPlay = await fetchAudioBlobUrl(fileId);
+      } catch (err) {
+        state.status = 'idle';
+        state.currentRound = 0;
+        emitState();
+        throw err;
+      }
+    }
+
+    // 若載入途中已被停止或切換成別首，放棄播放
+    if (state.fileId !== fileId) return;
+
+    if (audioEl.src !== urlToPlay) {
+      audioEl.src = urlToPlay;
+    }
+    audioEl.currentTime = 0;
+    audioEl.playbackRate = state.speed;
+
+    try {
+      await audioEl.play();
+      state.status = 'playing';
+      emitState();
+    } catch (err) {
+      state.status = 'paused';
+      emitState();
+      if (err && err.name === 'NotAllowedError') {
+        throw new Error('音檔已載入完成，請再點一次播放按鈕即可開始');
+      }
+      throw new Error('瀏覽器無法播放此音檔格式（建議使用 .m4a 或 .mp3）');
+    }
+  }
+
+  function togglePause() {
+    if (state.status === 'playing') {
+      clearLoopTimer();
+      audioEl.pause();
+      state.status = 'paused';
+      emitState();
+    } else if (state.status === 'paused' && state.fileId) {
+      audioEl.playbackRate = state.speed;
+      audioEl.play()
+        .then(() => {
+          state.status = 'playing';
+          emitState();
+        })
+        .catch(() => {});
+    }
+  }
+
+  function stop() {
+    clearLoopTimer();
+    audioEl.pause();
+    try {
+      audioEl.currentTime = 0;
+    } catch (_) {}
+    state.status = 'idle';
+    state.currentRound = 0;
+    state.currentTime = 0;
+    emitState();
+  }
+
+  function seekTo(ratio) {
+    if (!audioEl.duration || isNaN(audioEl.duration)) return;
+    const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+    audioEl.currentTime = clamped * audioEl.duration;
+    state.currentTime = audioEl.currentTime;
+    emitState();
+  }
+
+  function cycleSpeed() {
+    const speeds = [0.8, 1.0, 1.2];
+    const idx = speeds.indexOf(state.speed);
+    state.speed = speeds[(idx + 1) % speeds.length];
+    audioEl.playbackRate = state.speed;
+    emitState();
+    return state.speed;
+  }
+
+  // Audio 元素事件
+  audioEl.addEventListener('loadedmetadata', () => {
+    state.duration = isNaN(audioEl.duration) ? 0 : audioEl.duration;
+    emitState();
+  });
+
+  audioEl.addEventListener('timeupdate', () => {
+    state.currentTime = audioEl.currentTime || 0;
+    if (!isNaN(audioEl.duration) && audioEl.duration > 0) {
+      state.duration = audioEl.duration;
+    }
+    emitState();
+  });
+
+  audioEl.addEventListener('ended', () => {
+    if (state.status !== 'playing') return;
+    if (state.currentRound < state.targetRounds) {
+      state.currentRound += 1;
+      emitState();
+      clearLoopTimer();
+      loopDelayTimer = setTimeout(() => {
+        if (state.status !== 'playing') return;
+        audioEl.currentTime = 0;
+        audioEl.playbackRate = state.speed;
+        audioEl.play().catch(() => {
+          state.status = 'paused';
+          emitState();
+        });
+      }, LOOP_PAUSE_MS);
+    } else {
+      const finished = {
+        scheduleId: state.scheduleId,
+        targetRounds: state.targetRounds
+      };
+      state.status = 'idle';
+      state.currentRound = 0;
+      state.currentTime = 0;
+      emitState();
+      onComplete(finished);
+    }
+  });
+
+  function getState() {
+    return { ...state };
+  }
+
+  function setListeners({ onChange, onDone }) {
+    if (onChange) onStateChange = onChange;
+    if (onDone) onComplete = onDone;
+  }
+
+  return {
+    uploadAudio,
+    playTimes,
+    togglePause,
+    stop,
+    seekTo,
+    cycleSpeed,
+    getState,
+    setListeners
+  };
+})();

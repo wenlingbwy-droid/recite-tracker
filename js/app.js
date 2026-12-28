@@ -7,8 +7,13 @@
   const Mask = window.ReciteMask;
   const Data = window.ReciteData;
   const DataRXL = window.ReciteDataRXL;
+  const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v1.9';
+  const APP_VERSION = 'v2.0';
+
+  // 音檔上傳狀態
+  let audioUploadTargetId = null;
+  let uploadingScheduleId = null;
 
   // UI 狀態
   let currentTab = 'tab-today';
@@ -538,6 +543,118 @@
     const doneBtn = $('btn-toggle-done');
     doneBtn.classList.toggle('is-done', prog.is_done);
     $('done-btn-icon').textContent = prog.is_done ? '✓' : '○';
+
+    // 音檔上傳與播放卡
+    renderAudioCard('today-audio-card', sched.id);
+  }
+
+  // ==================== 共用音檔上傳與 1/5/10 次循環播放卡 ====================
+  function formatAudioTime(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const m = String(Math.floor(s / 60)).padStart(2, '0');
+    const r = String(s % 60).padStart(2, '0');
+    return `${m}:${r}`;
+  }
+
+  function renderAudioCard(containerId, scheduleId) {
+    const el = $(containerId);
+    if (!el || !scheduleId) return;
+
+    const prog = Store.getProgress(scheduleId);
+    const aState = AudioCtrl ? AudioCtrl.getState() : { status: 'idle', speed: 1.0 };
+    const isUploading = uploadingScheduleId === scheduleId;
+
+    el.dataset.scheduleId = scheduleId;
+
+    if (isUploading) {
+      el.innerHTML = `<div class="audio-uploading-row">⏳ 正在上傳音檔至 Google Drive，請稍候…</div>`;
+      return;
+    }
+
+    if (!prog.audio_file_id) {
+      el.innerHTML = `
+        <div class="audio-empty-row">
+          <span class="audio-empty-lbl">🎧 本段尚無念誦音檔</span>
+          <button class="btn btn-outline btn-sm" data-audio-upload="${scheduleId}" type="button">⬆ 上傳音檔</button>
+        </div>
+      `;
+      return;
+    }
+
+    const isThisActive = aState.scheduleId === scheduleId && aState.fileId === prog.audio_file_id;
+    const isPlaying = isThisActive && aState.status === 'playing';
+    const isPaused = isThisActive && aState.status === 'paused';
+    const isLoading = isThisActive && aState.status === 'loading';
+    const showTransport = isPlaying || isPaused;
+
+    let badgeHtml = '';
+    if (isLoading) {
+      badgeHtml = `<span class="audio-status-badge loading">載入音檔中…</span>`;
+    } else if (isPlaying) {
+      badgeHtml = `<span class="audio-status-badge">播放中 第 ${aState.currentRound}/${aState.targetRounds} 次</span>`;
+    } else if (isPaused) {
+      badgeHtml = `<span class="audio-status-badge">已暫停 第 ${aState.currentRound}/${aState.targetRounds} 次</span>`;
+    }
+
+    const ratio = showTransport && aState.duration > 0
+      ? Math.round((aState.currentTime / aState.duration) * 1000)
+      : 0;
+
+    el.innerHTML = `
+      <div class="audio-header-row">
+        <div class="audio-file-info">
+          <span class="audio-file-name" title="${Mask.escapeHtml(prog.audio_name || '念誦音檔')}">🎵 ${Mask.escapeHtml(prog.audio_name || '念誦音檔')}</span>
+          ${badgeHtml}
+        </div>
+        <div class="audio-header-actions">
+          <button class="mini-btn" data-audio-speed type="button" title="切換播放速度">${aState.speed}x</button>
+          <button class="mini-btn" data-audio-upload="${scheduleId}" type="button" title="更換音檔">⬆</button>
+          <button class="mini-btn" data-audio-remove="${scheduleId}" type="button" title="移除音檔連結">✕</button>
+        </div>
+      </div>
+      ${showTransport ? `
+        <div class="audio-scrubber-row">
+          <span class="audio-time" data-audio-cur>${formatAudioTime(aState.currentTime)}</span>
+          <input type="range" class="audio-range" min="0" max="1000" value="${ratio}" data-audio-seek aria-label="播放進度" />
+          <span class="audio-time" data-audio-dur>${formatAudioTime(aState.duration)}</span>
+        </div>
+      ` : ''}
+      <div class="audio-play-btns">
+        <button class="audio-loop-btn ${showTransport && aState.targetRounds === 1 ? 'active' : ''}" data-audio-play="${scheduleId}" data-times="1" type="button">▶ 播放 1 次</button>
+        <button class="audio-loop-btn ${showTransport && aState.targetRounds === 5 ? 'active' : ''}" data-audio-play="${scheduleId}" data-times="5" type="button">▶ 播放 5 次</button>
+        <button class="audio-loop-btn ${showTransport && aState.targetRounds === 10 ? 'active' : ''}" data-audio-play="${scheduleId}" data-times="10" type="button">▶ 播放 10 次</button>
+      </div>
+      ${showTransport ? `
+        <div class="audio-transport-row">
+          <button class="btn btn-secondary btn-sm" data-audio-pause type="button">${isPlaying ? '⏸ 暫停' : '▶ 繼續'}</button>
+          <button class="btn btn-outline btn-sm" data-audio-stop type="button">⏹ 停止</button>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  function updateAudioProgressInPlace(aState) {
+    ['today-audio-card', 'chant-audio-card'].forEach((cid) => {
+      const el = $(cid);
+      if (!el || el.dataset.scheduleId !== aState.scheduleId) return;
+      const range = el.querySelector('[data-audio-seek]');
+      const curEl = el.querySelector('[data-audio-cur]');
+      const durEl = el.querySelector('[data-audio-dur]');
+      if (!range) {
+        renderAudioCard(cid, aState.scheduleId);
+        return;
+      }
+      if (aState.duration > 0) {
+        range.value = String(Math.round((aState.currentTime / aState.duration) * 1000));
+      }
+      if (curEl) curEl.textContent = formatAudioTime(aState.currentTime);
+      if (durEl) durEl.textContent = formatAudioTime(aState.duration);
+    });
+  }
+
+  function refreshVisibleAudioCards() {
+    if (currentTab === 'tab-today') renderAudioCard('today-audio-card', getCurrentScheduleId());
+    if (currentTab === 'tab-chant') renderAudioCard('chant-audio-card', currentChantId);
   }
 
   // ==================== Render TAB 2: 進度表 ====================
@@ -655,6 +772,7 @@
                 ${isToday ? '<span class="badge badge-accent">今日</span>' : ''}
               </div>
               <div class="sched-status">
+                ${p.audio_file_id ? '<span title="已有音檔">🎵</span>' : ''}
                 ${p.is_weak ? '<span title="易錯句">⭐</span>' : ''}
                 <span>${p.total_reps} 遍</span>
                 ${p.is_done ? '<span class="done-mark">✓ 熟背</span>' : ''}
@@ -938,6 +1056,8 @@
       noteInput.value = prog.note;
     }
     $('chant-note-saved-tip').textContent = '';
+
+    renderAudioCard('chant-audio-card', current.id);
   }
 
   // ==================== Render TAB 5: 會考書目 ====================
@@ -1005,6 +1125,8 @@
     $('setting-haptic').checked = Boolean(settings.haptic);
     $('setting-gas-url').value = settings.gasUrl || '';
     $('gas-status-badge').textContent = settings.gasUrl ? '已設定網址' : '未連結';
+    $('setting-audio-folder').value = settings.audioDriveFolder || '';
+    $('audio-folder-badge').textContent = settings.audioDriveFolder ? '自訂資料夾' : '預設資料夾';
     const verBadge = $('setting-version-badge');
     if (verBadge) verBadge.textContent = APP_VERSION;
   }
@@ -1516,9 +1638,125 @@
 
     $('setting-target-reps').addEventListener('change', (e) => {
       const val = Math.max(1, Math.min(100, Number(e.target.value) || 10));
-      Store.updateSettings({ defaultTargetReps: val });
-      showToast(`每日目標已設為 ${val} 遍`);
+      Store.updateSettings({ defaultTargetReps: val }, { syncToCloud: true });
+      showToast(`每日目標已設為 ${val} 遍（已排入雲端同步）`);
     });
+
+    const saveAudioFolder = () => {
+      const folder = $('setting-audio-folder').value.trim();
+      Store.updateSettings({ audioDriveFolder: folder }, { syncToCloud: true });
+      renderSettingsView();
+      showToast(folder ? '已儲存音檔雲端路徑並同步 ✓' : '已改回預設資料夾「背誦會考音檔」');
+    };
+    $('btn-save-audio-folder').addEventListener('click', saveAudioFolder);
+    $('setting-audio-folder').addEventListener('change', saveAudioFolder);
+
+    // 共用音檔上傳與播放事件（今日背誦 ＋ 常用隨誦）
+    const handleAudioCardClick = async (e) => {
+      const uploadBtn = e.target.closest('[data-audio-upload]');
+      if (uploadBtn) {
+        if (!(Store.getSettings().gasUrl || '').trim()) {
+          showToast('請先至「系統設定」設定 Google Sheets 雲端同步網址');
+          switchTab('tab-settings');
+          return;
+        }
+        audioUploadTargetId = uploadBtn.dataset.audioUpload;
+        $('audio-file-input').click();
+        return;
+      }
+
+      const playBtn = e.target.closest('[data-audio-play]');
+      if (playBtn && AudioCtrl) {
+        const sid = playBtn.dataset.audioPlay;
+        const times = Number(playBtn.dataset.times || 1);
+        const prog = Store.getProgress(sid);
+        if (!prog.audio_file_id) return;
+        triggerHaptic(12);
+        try {
+          await AudioCtrl.playTimes(sid, prog.audio_file_id, times);
+        } catch (err) {
+          showToast(err.message || '播放音檔失敗');
+        }
+        return;
+      }
+
+      if (e.target.closest('[data-audio-pause]') && AudioCtrl) {
+        AudioCtrl.togglePause();
+        return;
+      }
+
+      if (e.target.closest('[data-audio-stop]') && AudioCtrl) {
+        AudioCtrl.stop();
+        return;
+      }
+
+      if (e.target.closest('[data-audio-speed]') && AudioCtrl) {
+        const sp = AudioCtrl.cycleSpeed();
+        showToast(`播放速度：${sp}x`);
+        return;
+      }
+
+      const removeBtn = e.target.closest('[data-audio-remove]');
+      if (removeBtn) {
+        const sid = removeBtn.dataset.audioRemove;
+        if (!window.confirm('確定要移除此進度的音檔連結嗎？（Google 雲端硬碟原檔不會被刪除）')) return;
+        if (AudioCtrl && AudioCtrl.getState().scheduleId === sid) {
+          AudioCtrl.stop();
+        }
+        Store.clearAudioInfo(sid);
+        refreshVisibleAudioCards();
+        showToast('已移除此段音檔連結');
+      }
+    };
+
+    const handleAudioSeek = (e) => {
+      const range = e.target.closest('[data-audio-seek]');
+      if (range && AudioCtrl) {
+        AudioCtrl.seekTo(Number(range.value) / 1000);
+      }
+    };
+
+    ['today-audio-card', 'chant-audio-card'].forEach((cid) => {
+      $(cid).addEventListener('click', handleAudioCardClick);
+      $(cid).addEventListener('input', handleAudioSeek);
+    });
+
+    $('audio-file-input').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file || !audioUploadTargetId || !AudioCtrl) return;
+
+      const targetId = audioUploadTargetId;
+      uploadingScheduleId = targetId;
+      refreshVisibleAudioCards();
+      try {
+        const res = await AudioCtrl.uploadAudio(targetId, file);
+        showToast(`音檔「${res.file_name}」已上傳至雲端 ✓`);
+      } catch (err) {
+        showToast(`上傳失敗：${err.message}`);
+      } finally {
+        uploadingScheduleId = null;
+        refreshVisibleAudioCards();
+      }
+    });
+
+    if (AudioCtrl) {
+      let lastAudioStatusKey = '';
+      AudioCtrl.setListeners({
+        onChange: (aState) => {
+          const statusKey = `${aState.scheduleId}|${aState.status}|${aState.currentRound}|${aState.targetRounds}|${aState.speed}`;
+          if (statusKey !== lastAudioStatusKey) {
+            lastAudioStatusKey = statusKey;
+            refreshVisibleAudioCards();
+          } else {
+            updateAudioProgressInPlace(aState);
+          }
+        },
+        onDone: ({ targetRounds }) => {
+          showToast(`音檔已播放完畢（共 ${targetRounds} 次）✓`);
+        }
+      });
+    }
 
     $('setting-start-book').addEventListener('change', (e) => {
       Store.updateSettings({ startBook: e.target.value });

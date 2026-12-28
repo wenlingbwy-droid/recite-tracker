@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=1.9" />
+  <link rel="stylesheet" href="./css/style.css?v=2.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -167,6 +167,9 @@
                   <button class="peek-hold-btn" id="btn-blind-peek" type="button">長按此處或內文偷看原文（電腦可按住 Shift）</button>
                 </div>
               </article>
+
+              <!-- 念誦音檔上傳與 1/5/10 次循環播放卡 -->
+              <div class="audio-card" id="today-audio-card" aria-label="本段音檔播放與上傳"></div>
             </div>
 
             <div class="today-side-panel">
@@ -243,6 +246,9 @@
                   <button class="peek-hold-btn" id="btn-chant-blind-peek" type="button">長按此處或內文偷看原文（電腦可按住 Shift）</button>
                 </div>
               </article>
+
+              <!-- 隨誦音檔上傳與 1/5/10 次循環播放卡 -->
+              <div class="audio-card" id="chant-audio-card" aria-label="隨誦音檔播放與上傳"></div>
             </div>
 
             <div class="chant-side-panel">
@@ -568,7 +574,7 @@
                 <div class="setting-row">
                   <div>
                     <div class="setting-label">每日預設目標遍數</div>
-                    <div class="setting-sub">《廣論》平日新進度的目標次數</div>
+                    <div class="setting-sub">《廣論》平日新進度目標次數（會自動同步雲端）</div>
                   </div>
                   <input type="number" class="setting-num-input" id="setting-target-reps" min="1" max="100" value="10" />
                 </div>
@@ -616,6 +622,21 @@
                 </div>
               </div>
 
+              <!-- 音檔雲端存放路徑 -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">音檔雲端路徑（Google Drive）</h2>
+                  <span class="badge badge-subtle" id="audio-folder-badge">預設資料夾</span>
+                </div>
+                <p class="helper-text">可貼上 Google 雲端硬碟資料夾網址或資料夾 ID，在各進度上傳的音檔會自動存到此資料夾並同步至雲端（留空則自動在雲端硬碟建立「背誦會考音檔」資料夾）。</p>
+                <div class="gas-input-group">
+                  <input type="text" id="setting-audio-folder" class="text-input" placeholder="https://drive.google.com/drive/folders/... 或資料夾 ID" />
+                </div>
+                <div class="btn-row">
+                  <button class="btn btn-primary btn-sm" id="btn-save-audio-folder" type="button">儲存雲端路徑</button>
+                </div>
+              </div>
+
               <!-- 備份與 CSV 匯出 -->
               <div class="card">
                 <div class="card-header">
@@ -634,7 +655,7 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">系統資訊</h2>
-                  <span class="badge badge-accent" id="setting-version-badge">v1.9</span>
+                  <span class="badge badge-accent" id="setting-version-badge">v2.0</span>
                 </div>
                 <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
                 <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
@@ -684,14 +705,18 @@
     </div>
   </div>
 
+  <!-- 隱藏音檔選擇器（供所有念誦進度共用） -->
+  <input type="file" id="audio-file-input" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.webm" class="hidden" />
+
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=1.9"></script>
-  <script src="./js/data_rxl.js?v=1.9"></script>
-  <script src="./js/data_chants.js?v=1.9"></script>
-  <script src="./js/mask.js?v=1.9"></script>
-  <script src="./js/store.js?v=1.9"></script>
-  <script src="./js/app.js?v=1.9"></script>
+  <script src="./js/data.js?v=2.0"></script>
+  <script src="./js/data_rxl.js?v=2.0"></script>
+  <script src="./js/data_chants.js?v=2.0"></script>
+  <script src="./js/mask.js?v=2.0"></script>
+  <script src="./js/store.js?v=2.0"></script>
+  <script src="./js/audio.js?v=2.0"></script>
+  <script src="./js/app.js?v=2.0"></script>
 </body>
 </html>
