@@ -9,7 +9,7 @@
   const DataRXL = window.ReciteDataRXL;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.2';
+  const APP_VERSION = 'v2.3';
 
   // 音檔上傳狀態
   let audioUploadTargetId = null;
@@ -1168,13 +1168,24 @@
     $('gas-status-badge').textContent = settings.gasUrl ? '已設定網址' : '未連結';
     const gdGasInput = $('setting-good-deeds-gas');
     const gdNameInput = $('setting-good-deeds-name');
+    const gdDateInput = $('setting-good-deeds-date');
     const gdBadge = $('good-deeds-status-badge');
     if (gdGasInput) gdGasInput.value = settings.goodDeedsGasId || '';
     if (gdNameInput) gdNameInput.value = settings.goodDeedsDeedName || '背書';
+    if (gdDateInput && !gdDateInput.value) gdDateInput.value = Store.getLocalDateStr();
     if (gdBadge) {
       const hasGd = Boolean((settings.goodDeedsGasId || '').trim());
-      const checkedToday = hasGd && settings.goodDeedsLastCheckedDate === Store.getLocalDateStr();
-      gdBadge.textContent = checkedToday ? '今日已打勾 ✓' : hasGd ? '已連動' : '未連動';
+      const pendingCount = Array.isArray(settings.goodDeedsPendingDates) ? settings.goodDeedsPendingDates.length : 0;
+      const syncedDates = Array.isArray(settings.goodDeedsSyncedDates) ? settings.goodDeedsSyncedDates : [];
+      const todayKey = Store.getLocalDateStr();
+      const checkedToday = hasGd && (syncedDates.includes(todayKey) || settings.goodDeedsLastCheckedDate === todayKey);
+      gdBadge.textContent = !hasGd
+        ? '未連動'
+        : pendingCount > 0
+          ? `待補送 ${pendingCount} 天`
+          : checkedToday
+            ? '今日已打勾 ✓'
+            : '已連動';
     }
     $('setting-audio-folder').value = settings.audioDriveFolder || '';
     $('audio-folder-badge').textContent = settings.audioDriveFolder ? '自訂資料夾' : '預設資料夾';
@@ -1898,6 +1909,7 @@
       btnTestGoodDeeds.addEventListener('click', async () => {
         const gasId = ($('setting-good-deeds-gas').value || '').trim();
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
+        const targetDate = ($('setting-good-deeds-date')?.value || '').trim() || Store.getLocalDateStr();
         if (!gasId) {
           showToast('請先填入善行日誌的 GAS 部署 ID 或網址');
           return;
@@ -1909,19 +1921,54 @@
         btnTestGoodDeeds.disabled = true;
         btnTestGoodDeeds.textContent = '連線打卡中…';
         try {
-          const res = await Store.notifyGoodDeedsCheckin({ force: true });
+          const res = await Store.notifyGoodDeedsCheckin({ dateStr: targetDate, force: true });
           renderSettingsView();
           if (res.ok) {
-            showToast(`連動成功！已幫今日善行「${res.deedName}」打勾 ✓`);
+            showToast(`已幫 ${res.date} 的善行「${res.deedName}」打勾 ✓`);
           } else {
             showToast(`連動失敗：${res.error}`);
           }
         } finally {
           btnTestGoodDeeds.disabled = false;
-          btnTestGoodDeeds.textContent = '測試並立即打勾今日';
+          btnTestGoodDeeds.textContent = '指定日期打勾';
         }
       });
     }
+
+    const btnSyncRecentGoodDeeds = $('btn-sync-recent-good-deeds');
+    if (btnSyncRecentGoodDeeds) {
+      btnSyncRecentGoodDeeds.addEventListener('click', async () => {
+        const gasId = ($('setting-good-deeds-gas').value || '').trim();
+        const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
+        if (!gasId) {
+          showToast('請先填入善行日誌的 GAS 部署 ID 或網址');
+          return;
+        }
+        Store.updateSettings(
+          { goodDeedsGasId: gasId, goodDeedsDeedName: deedName },
+          { syncToCloud: true }
+        );
+        btnSyncRecentGoodDeeds.disabled = true;
+        btnSyncRecentGoodDeeds.textContent = '補同步中…';
+        try {
+          const res = await Store.syncRecentLogsToGoodDeeds(31);
+          renderSettingsView();
+          if (res.ok) {
+            showToast(res.syncedCount > 0 ? `已補同步 ${res.syncedCount} 天的背書打卡至善行日誌 ✓` : (res.message || '近期背書日期皆已同步 ✓'));
+          } else {
+            showToast(`補同步中斷：${res.error}`);
+          }
+        } finally {
+          btnSyncRecentGoodDeeds.disabled = false;
+          btnSyncRecentGoodDeeds.textContent = '補同步近期背書日';
+        }
+      });
+    }
+
+    // 恢復網路連線時自動補送離線期間的善行打卡日期
+    window.addEventListener('online', () => {
+      Store.flushGoodDeedsQueue();
+    });
 
     // GAS Sync controls
     $('btn-gas-save-sync').addEventListener('click', async () => {
@@ -2186,6 +2233,8 @@
     if (settings.gasUrl) {
       runAutoCloudSync(0, { isInitial: true, showToastOnSuccess: Boolean(capturedGasUrl) });
     }
+    // 補送離線期間累積的善行日誌打卡日期
+    Store.flushGoodDeedsQueue();
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});

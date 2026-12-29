@@ -51,6 +51,8 @@ window.ReciteStore = (() => {
         goodDeedsGasId: '',
         goodDeedsDeedName: '背書',
         goodDeedsLastCheckedDate: '',
+        goodDeedsPendingDates: [],
+        goodDeedsSyncedDates: [],
         activeBook: 'gl',
         startBook: 'last'
       }
@@ -271,7 +273,7 @@ window.ReciteStore = (() => {
     };
   }
 
-  let goodDeedsInFlightDate = '';
+  let isFlushingGoodDeeds = false;
 
   function normalizeGoodDeedsGasUrl(raw) {
     const val = String(raw || '').trim();
@@ -281,24 +283,70 @@ window.ReciteStore = (() => {
     return `https://script.google.com/macros/s/${cleanId}/exec`;
   }
 
+  function ensureGoodDeedsArrays() {
+    if (!Array.isArray(state.settings.goodDeedsPendingDates)) {
+      state.settings.goodDeedsPendingDates = [];
+    }
+    if (!Array.isArray(state.settings.goodDeedsSyncedDates)) {
+      state.settings.goodDeedsSyncedDates = state.settings.goodDeedsLastCheckedDate
+        ? [state.settings.goodDeedsLastCheckedDate]
+        : [];
+    }
+  }
+
+  function markGoodDeedsDateSynced(dateStr) {
+    ensureGoodDeedsArrays();
+    state.settings.goodDeedsPendingDates = state.settings.goodDeedsPendingDates.filter((d) => d !== dateStr);
+    if (!state.settings.goodDeedsSyncedDates.includes(dateStr)) {
+      state.settings.goodDeedsSyncedDates.push(dateStr);
+      state.settings.goodDeedsSyncedDates.sort();
+      if (state.settings.goodDeedsSyncedDates.length > 90) {
+        state.settings.goodDeedsSyncedDates = state.settings.goodDeedsSyncedDates.slice(-90);
+      }
+    }
+    if (!state.settings.goodDeedsLastCheckedDate || dateStr >= state.settings.goodDeedsLastCheckedDate) {
+      state.settings.goodDeedsLastCheckedDate = dateStr;
+    }
+    saveLocal();
+  }
+
   /**
-   * 通知「善行日誌」GAS 自動幫當日「背書」項目打勾
-   * - 同一天成功打卡一次後即記住日期，避免重複洗版請求；若失敗下次背書會自動重試
-   * - force=true 用於設定頁「測試並立即打勾今日」按鈕
+   * 將指定日期（YYYY-MM-DD）加入待補送佇列並嘗試立即同步至善行日誌 GAS
+   * 若當下無網路或多天離線，日期會保留在本機佇列，待恢復連線時逐日補打對應日期
+   */
+  function queueGoodDeedsCheckin(dateStr = getLocalDateStr()) {
+    const cleanDate = String(dateStr || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return;
+    if (!normalizeGoodDeedsGasUrl(state.settings.goodDeedsGasId)) return;
+
+    ensureGoodDeedsArrays();
+    if (state.settings.goodDeedsSyncedDates.includes(cleanDate)) return;
+    if (!state.settings.goodDeedsPendingDates.includes(cleanDate)) {
+      state.settings.goodDeedsPendingDates.push(cleanDate);
+      state.settings.goodDeedsPendingDates.sort();
+      saveLocal();
+    }
+    flushGoodDeedsQueue();
+  }
+
+  /**
+   * 通知「善行日誌」GAS 幫指定日期的「背書」項目打勾（必帶明確 date: YYYY-MM-DD）
    */
   async function notifyGoodDeedsCheckin({ dateStr = getLocalDateStr(), force = false } = {}) {
     const url = normalizeGoodDeedsGasUrl(state.settings.goodDeedsGasId);
     if (!url) return { ok: false, skipped: true, error: '尚未設定善行日誌 GAS ID' };
 
-    const deedName = String(state.settings.goodDeedsDeedName || '背書').trim() || '背書';
-    if (!force && state.settings.goodDeedsLastCheckedDate === dateStr) {
-      return { ok: true, skipped: true, alreadyChecked: true, date: dateStr, deedName };
-    }
-    if (!force && goodDeedsInFlightDate === dateStr) {
-      return { ok: true, skipped: true, inFlight: true };
+    const cleanDate = String(dateStr || getLocalDateStr()).trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      return { ok: false, error: '日期格式需為 YYYY-MM-DD' };
     }
 
-    goodDeedsInFlightDate = dateStr;
+    ensureGoodDeedsArrays();
+    const deedName = String(state.settings.goodDeedsDeedName || '背書').trim() || '背書';
+    if (!force && state.settings.goodDeedsSyncedDates.includes(cleanDate)) {
+      return { ok: true, skipped: true, alreadyChecked: true, date: cleanDate, deedName };
+    }
+
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -306,7 +354,7 @@ window.ReciteStore = (() => {
         body: JSON.stringify({
           action: 'external_checkin',
           source: 'recite-tracker',
-          date: dateStr,
+          date: cleanDate,
           deed_name: deedName,
           value: true
         })
@@ -317,15 +365,78 @@ window.ReciteStore = (() => {
         const skipReason = Array.isArray(json.skipped) && json.skipped[0]?.reason;
         throw new Error(json.error || skipReason || '善行系統回應失敗');
       }
-      state.settings.goodDeedsLastCheckedDate = dateStr;
-      saveLocal();
-      return { ok: true, data: json, date: dateStr, deedName };
+      markGoodDeedsDateSynced(cleanDate);
+      return { ok: true, data: json, date: cleanDate, deedName };
     } catch (err) {
       console.warn('Good Deeds auto-checkin failed:', err);
-      return { ok: false, error: err.message, date: dateStr, deedName };
-    } finally {
-      if (goodDeedsInFlightDate === dateStr) goodDeedsInFlightDate = '';
+      if (!state.settings.goodDeedsPendingDates.includes(cleanDate)) {
+        state.settings.goodDeedsPendingDates.push(cleanDate);
+        state.settings.goodDeedsPendingDates.sort();
+        saveLocal();
+      }
+      return { ok: false, error: err.message, date: cleanDate, deedName };
     }
+  }
+
+  /**
+   * 逐日補送所有尚未送出的離線背書日期至善行日誌 GAS
+   */
+  async function flushGoodDeedsQueue() {
+    const url = normalizeGoodDeedsGasUrl(state.settings.goodDeedsGasId);
+    if (!url || isFlushingGoodDeeds) return { ok: false, skipped: true, syncedCount: 0 };
+
+    ensureGoodDeedsArrays();
+    const pendingDates = [...state.settings.goodDeedsPendingDates];
+    if (pendingDates.length === 0) return { ok: true, syncedCount: 0 };
+
+    isFlushingGoodDeeds = true;
+    let syncedCount = 0;
+    try {
+      for (const d of pendingDates) {
+        const res = await notifyGoodDeedsCheckin({ dateStr: d, force: true });
+        if (res.ok) syncedCount += 1;
+        else break; // 若仍斷網則停止，保留剩餘日期等待下次重試
+      }
+      return { ok: true, syncedCount, remaining: state.settings.goodDeedsPendingDates.length };
+    } finally {
+      isFlushingGoodDeeds = false;
+    }
+  }
+
+  /**
+   * 掃描近 N 天有背書紀錄的日期（含多天離線或補登資料），補同步尚未打勾的日期至善行日誌
+   */
+  async function syncRecentLogsToGoodDeeds(daysBack = 31) {
+    const url = normalizeGoodDeedsGasUrl(state.settings.goodDeedsGasId);
+    if (!url) return { ok: false, error: '請先填入善行日誌 GAS ID' };
+
+    ensureGoodDeedsArrays();
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - daysBack);
+    const cutoffStr = getLocalDateStr(cutoff);
+
+    const dateSet = new Set(state.settings.goodDeedsPendingDates);
+    const dailyMap = getDailyStatsMap();
+    Object.keys(dailyMap).forEach((dateStr) => {
+      if (dateStr >= cutoffStr && dailyMap[dateStr].reps > 0) {
+        if (!state.settings.goodDeedsSyncedDates.includes(dateStr)) {
+          dateSet.add(dateStr);
+        }
+      }
+    });
+
+    const targetDates = Array.from(dateSet).sort();
+    if (targetDates.length === 0) {
+      return { ok: true, syncedCount: 0, message: `近 ${daysBack} 天的背書日期皆已同步完成` };
+    }
+
+    let syncedCount = 0;
+    for (const d of targetDates) {
+      const res = await notifyGoodDeedsCheckin({ dateStr: d, force: true });
+      if (res.ok) syncedCount += 1;
+      else return { ok: false, syncedCount, error: `${d} 同步失敗：${res.error}` };
+    }
+    return { ok: true, syncedCount, dates: targetDates };
   }
 
   function setSyncListener(fn) {
@@ -650,6 +761,7 @@ window.ReciteStore = (() => {
     if (pendingScheduleIds.size > 0 || pendingLogIds.size > 0 || pendingBookIds.size > 0 || pendingSettingsDirty) {
       await flushCloudSync();
     }
+    flushGoodDeedsQueue();
     return pullFromCloud({ isAuto: true });
   }
 
@@ -729,8 +841,8 @@ window.ReciteStore = (() => {
     saveLocal();
     queueCloudSync(scheduleId, logEntry ? logEntry.id : null, null);
     if (actualDelta > 0) {
-      // 只要有背書（無論廣論、入行論、常用隨誦或自訂段落），自動幫善行系統的「背書」打勾
-      notifyGoodDeedsCheckin({ dateStr: todayStr });
+      // 只要有背書（無論廣論、入行論、常用隨誦或自訂段落），帶入明確日期加入善行自動打卡佇列
+      queueGoodDeedsCheckin(todayStr);
     }
     return { progress: updated, log: logEntry };
   }
@@ -746,7 +858,7 @@ window.ReciteStore = (() => {
     saveLocal();
     queueCloudSync(scheduleId, null, null);
     if (updated.is_done) {
-      notifyGoodDeedsCheckin({ dateStr: getLocalDateStr() });
+      queueGoodDeedsCheckin(getLocalDateStr());
     }
     return updated;
   }
@@ -1155,7 +1267,10 @@ window.ReciteStore = (() => {
     pullFromCloud,
     autoSyncFromCloud,
     normalizeGoodDeedsGasUrl,
+    queueGoodDeedsCheckin,
     notifyGoodDeedsCheckin,
+    flushGoodDeedsQueue,
+    syncRecentLogsToGoodDeeds,
     captureGasUrlFromQuery,
     getShareableSyncUrl,
     recordRep,
