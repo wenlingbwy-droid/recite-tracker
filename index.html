@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=2.1" />
+  <link rel="stylesheet" href="./css/style.css?v=2.2" />
 </head>
 <body>
   <div class="app-shell">
@@ -622,6 +622,25 @@
                 </div>
               </div>
 
+              <!-- 連動善行日誌自動打卡 -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">連動「善行日誌」自動打卡</h2>
+                  <span class="badge badge-subtle" id="good-deeds-status-badge">未連動</span>
+                </div>
+                <p class="helper-text">填入善行日誌的 <strong>GAS 部署 ID</strong> 或 <code>/exec</code> 網址後，每天只要在本工具背書（不限書目、常用隨誦或自訂段落），就會自動幫善行系統的「背書」打勾。</p>
+                <div class="gas-input-group">
+                  <input type="text" id="setting-good-deeds-gas" class="text-input" placeholder="善行 GAS 部署 ID 或 https://script.google.com/macros/s/.../exec" autocomplete="off" />
+                </div>
+                <div class="gas-input-group" style="margin-top:8px;">
+                  <input type="text" id="setting-good-deeds-name" class="text-input" placeholder="對應善行名稱（預設：背書）" value="背書" maxlength="30" />
+                </div>
+                <div class="btn-row">
+                  <button class="btn btn-primary btn-sm" id="btn-save-good-deeds" type="button">儲存連動設定</button>
+                  <button class="btn btn-outline btn-sm" id="btn-test-good-deeds" type="button">測試並立即打勾今日</button>
+                </div>
+              </div>
+
               <!-- 音檔雲端存放路徑 -->
               <div class="card">
                 <div class="card-header">
@@ -655,7 +674,7 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">系統資訊</h2>
-                  <span class="badge badge-accent" id="setting-version-badge">v2.1</span>
+                  <span class="badge badge-accent" id="setting-version-badge">v2.2</span>
                 </div>
                 <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
                 <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
@@ -711,12 +730,12 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=2.1"></script>
-  <script src="./js/data_rxl.js?v=2.1"></script>
-  <script src="./js/data_chants.js?v=2.1"></script>
-  <script src="./js/mask.js?v=2.1"></script>
-  <script src="./js/store.js?v=2.1"></script>
-  <script src="./js/audio.js?v=2.1"></script>
-  <script src="./js/app.js?v=2.1"></script>
+  <script src="./js/data.js?v=2.2"></script>
+  <script src="./js/data_rxl.js?v=2.2"></script>
+  <script src="./js/data_chants.js?v=2.2"></script>
+  <script src="./js/mask.js?v=2.2"></script>
+  <script src="./js/store.js?v=2.2"></script>
+  <script src="./js/audio.js?v=2.2"></script>
+  <script src="./js/app.js?v=2.2"></script>
 </body>
 </html>
