@@ -111,9 +111,10 @@ window.ReciteStore = (() => {
   function getAllSchedules() {
     const glItems = window.ReciteData.DEFAULT_SCHEDULES.map((s) => ({ bookId: 'gl', ...s }));
     const rxlItems = window.ReciteDataRXL ? window.ReciteDataRXL.SCHEDULES : [];
+    const xxbjItems = window.ReciteDataXXBJ ? window.ReciteDataXXBJ.SCHEDULES : [];
     const chantItems = window.ReciteDataChants ? window.ReciteDataChants.CHANTS : [];
     const customItems = (state.customSchedules || []).map((s) => ({ bookId: s.bookId || 'custom', ...s }));
-    return [...glItems, ...rxlItems, ...chantItems, ...customItems];
+    return [...glItems, ...rxlItems, ...xxbjItems, ...chantItems, ...customItems];
   }
 
   function getSchedulesByBook(bookId) {
@@ -141,12 +142,14 @@ window.ReciteStore = (() => {
     if (sched) {
       if (sched.bookId === 'gl') return { key: 'GL', label: '《廣論》聽聞軌理' };
       if (sched.bookId === 'rxl') return { key: 'RXL', label: '《入菩薩行論》一～三品' };
+      if (sched.bookId === 'xxbj') return { key: 'XXBJ', label: '《修心八偈》新譯版' };
       if (sched.bookId === 'chant') return { key: sched.id, label: sched.shortTitle || sched.section };
       const cleanBook = String(sched.book || sched.section || '自訂書目').trim();
       return { key: `CUSTOM-${cleanBook}`, label: cleanBook };
     }
     if (sid === 'GL' || sid.startsWith('LR-')) return { key: 'GL', label: '《廣論》聽聞軌理' };
     if (sid === 'RXL' || sid.startsWith('RXL-')) return { key: 'RXL', label: '《入菩薩行論》一～三品' };
+    if (sid === 'XXBJ' || sid.startsWith('XXBJ-')) return { key: 'XXBJ', label: '《修心八偈》新譯版' };
     if (sid.startsWith('CHANT-')) {
       const ch = getScheduleById(sid);
       return { key: sid, label: ch ? (ch.shortTitle || ch.section) : sid };
@@ -753,6 +756,7 @@ window.ReciteStore = (() => {
         const builtInIds = new Set([
           ...window.ReciteData.DEFAULT_SCHEDULES.map((s) => s.id),
           ...(window.ReciteDataRXL ? window.ReciteDataRXL.SCHEDULES.map((s) => s.id) : []),
+          ...(window.ReciteDataXXBJ ? window.ReciteDataXXBJ.SCHEDULES.map((s) => s.id) : []),
           ...(window.ReciteDataChants ? window.ReciteDataChants.CHANTS.map((s) => s.id) : [])
         ]);
 
@@ -1288,6 +1292,11 @@ window.ReciteStore = (() => {
     const rxlTarget = new Date(`${(window.ReciteDataRXL && window.ReciteDataRXL.TARGET_DATE) || '2027-06-30'}T23:59:59`);
     const rxlDaysLeft = Math.max(0, Math.ceil((rxlTarget - now) / (1000 * 60 * 60 * 24)));
 
+    const xxbjAll = window.ReciteDataXXBJ ? window.ReciteDataXXBJ.SCHEDULES : [];
+    const xxbjDoneCount = xxbjAll.filter((s) => getProgress(s.id).is_done).length;
+    const xxbjTarget = new Date(`${(window.ReciteDataXXBJ && window.ReciteDataXXBJ.TARGET_DATE) || '2027-01-31'}T23:59:59`);
+    const xxbjDaysLeft = Math.max(0, Math.ceil((xxbjTarget - now) / (1000 * 60 * 60 * 24)));
+
     return {
       streak: getStreak(),
       todayReps,
@@ -1300,7 +1309,10 @@ window.ReciteStore = (() => {
       rxlTotalCount: rxlAll.length,
       rxlStage1Done,
       rxlStage1Total: rxlStage1All.length,
-      rxlDaysLeft
+      rxlDaysLeft,
+      xxbjDoneCount,
+      xxbjTotalCount: xxbjAll.length,
+      xxbjDaysLeft
     };
   }
 

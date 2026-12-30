@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=2.6" />
+  <link rel="stylesheet" href="./css/style.css?v=2.7" />
 </head>
 <body>
   <div class="app-shell">
@@ -98,6 +98,10 @@
                 <button class="book-pill" data-book="rxl" type="button" role="tab">
                   <span class="book-pill-title">《入菩薩行論》一～三品</span>
                   <span class="book-pill-meta" id="pill-meta-rxl">今日 0 遍</span>
+                </button>
+                <button class="book-pill" data-book="xxbj" type="button" role="tab">
+                  <span class="book-pill-title">《修心八偈》新譯版</span>
+                  <span class="book-pill-meta" id="pill-meta-xxbj">今日 0 遍</span>
                 </button>
               </div>
 
@@ -309,6 +313,10 @@
                 <span class="book-pill-title">《入菩薩行論》一～三品</span>
                 <span class="book-pill-meta" id="sched-pill-meta-rxl">12/23 ～ 06/30</span>
               </button>
+              <button class="book-pill" data-book="xxbj" type="button" role="tab">
+                <span class="book-pill-title">《修心八偈》新譯版</span>
+                <span class="book-pill-meta" id="sched-pill-meta-xxbj">08/31 ～ 01/31</span>
+              </button>
             </div>
 
             <div class="summary-banner">
@@ -475,6 +483,7 @@
                   <button class="preset-btn" data-sec="720" data-label="入行論 第二品（1,300字）" type="button">入行論 二品 12 分</button>
                   <button class="preset-btn" data-sec="420" data-label="入行論 第三品（670字）" type="button">入行論 三品 7 分</button>
                   <button class="preset-btn" data-sec="1500" data-label="入行論 一～三品全（2,690字）" type="button">入行論 三品全 25 分</button>
+                  <button class="preset-btn" data-sec="120" data-label="修心八偈（新譯版・224字）" type="button">修心八偈 2 分</button>
                   <button class="preset-btn" data-sec="custom" data-label="自訂模擬" type="button">自訂</button>
                 </div>
 
@@ -588,6 +597,7 @@
                     <option value="last">記住上次</option>
                     <option value="gl">《廣論》聽聞軌理</option>
                     <option value="rxl">《入菩薩行論》</option>
+                    <option value="xxbj">《修心八偈》新譯版</option>
                   </select>
                 </div>
 
@@ -729,7 +739,7 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">系統資訊</h2>
-                  <span class="badge badge-accent" id="setting-version-badge">v2.6</span>
+                  <span class="badge badge-accent" id="setting-version-badge">v2.7</span>
                 </div>
                 <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
                 <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
@@ -785,12 +795,13 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=2.6"></script>
-  <script src="./js/data_rxl.js?v=2.6"></script>
-  <script src="./js/data_chants.js?v=2.6"></script>
-  <script src="./js/mask.js?v=2.6"></script>
-  <script src="./js/store.js?v=2.6"></script>
-  <script src="./js/audio.js?v=2.6"></script>
-  <script src="./js/app.js?v=2.6"></script>
+  <script src="./js/data.js?v=2.7"></script>
+  <script src="./js/data_rxl.js?v=2.7"></script>
+  <script src="./js/data_xxbj.js?v=2.7"></script>
+  <script src="./js/data_chants.js?v=2.7"></script>
+  <script src="./js/mask.js?v=2.7"></script>
+  <script src="./js/store.js?v=2.7"></script>
+  <script src="./js/audio.js?v=2.7"></script>
+  <script src="./js/app.js?v=2.7"></script>
 </body>
 </html>

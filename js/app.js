@@ -7,9 +7,10 @@
   const Mask = window.ReciteMask;
   const Data = window.ReciteData;
   const DataRXL = window.ReciteDataRXL;
+  const DataXXBJ = window.ReciteDataXXBJ;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.6';
+  const APP_VERSION = 'v2.7';
 
   // 音檔上傳與 TTS 生成狀態
   let audioUploadTargetId = null;
@@ -19,14 +20,14 @@
 
   // UI 狀態
   let currentTab = 'tab-today';
-  let currentBook = Store.getSettings().activeBook || 'gl'; // 'gl' | 'rxl'
-  const currentScheduleByBook = { gl: null, rxl: null };
-  const todayScheduleByBook = { gl: null, rxl: null };
-  const userNavigatedByBook = { gl: false, rxl: false };
+  let currentBook = Store.getSettings().activeBook || 'gl'; // 'gl' | 'rxl' | 'xxbj'
+  const currentScheduleByBook = { gl: null, rxl: null, xxbj: null };
+  const todayScheduleByBook = { gl: null, rxl: null, xxbj: null };
+  const userNavigatedByBook = { gl: false, rxl: false, xxbj: false };
 
   let currentScope = 'day';    // 'day' | 'week' | 'section'
   let currentMask = 'full';    // 'full' | 'first' | 'blind'
-  const filterByBook = { gl: 'all', rxl: 'all' };
+  const filterByBook = { gl: 'all', rxl: 'all', xxbj: 'all' };
   let randomDrillRanges = null;
   let noteSaveTimer = null;
 
@@ -365,6 +366,62 @@
   }
 
   /**
+   * 組合《修心八偈》在目前範圍（今日進度 / 累積進度 / 全文八偈）要顯示的偈頌
+   */
+  function resolveXxbjVerses(sched, scope) {
+    if (!DataXXBJ) return { summary: '', hint: '', mainVerses: [], reviewVerses: [] };
+
+    if (scope === 'section') {
+      const allNums = [1, 2, 3, 4, 5, 6, 7, 8];
+      return {
+        summary: sched.summary,
+        hint: '全文八偈：共 8 偈（224 字）',
+        mainVerses: DataXXBJ.getVersesByNumbers(allNums),
+        reviewVerses: []
+      };
+    }
+
+    if (scope === 'week') {
+      const maxV = Math.max(1, Number(sched.max_verse_learned || 8));
+      const nums = Array.from({ length: maxV }, (_, i) => i + 1);
+      return {
+        summary: sched.summary,
+        hint: `截至第 ${sched.week} 週累積：第 1～${maxV} 偈（共 ${nums.length * 28} 字）`,
+        mainVerses: DataXXBJ.getVersesByNumbers(nums),
+        reviewVerses: []
+      };
+    }
+
+    const mainVerses = DataXXBJ.getVersesByNumbers(sched.main_verses || []);
+    const reviewVerses = DataXXBJ.getVersesByNumbers(sched.review_verses || []);
+    const hintParts = [`本段共 ${mainVerses.length} 偈`];
+    if (reviewVerses.length > 0) {
+      hintParts.push(`另含 ★串背 ${reviewVerses.length} 偈`);
+    }
+    return {
+      summary: sched.summary,
+      hint: hintParts.join(' ・ '),
+      mainVerses,
+      reviewVerses
+    };
+  }
+
+  function renderXxbjVersesHtml(mainVerses, reviewVerses, maskMode) {
+    const renderOne = (v) => `
+      <div class="stanza-row xxbj-verse-row">
+        <span class="stanza-num">第${v.num}偈</span>
+        <span class="stanza-text">${Mask.renderPassage(v.text, maskMode)}</span>
+      </div>
+    `;
+    let html = (mainVerses || []).map(renderOne).join('');
+    if (reviewVerses && reviewVerses.length > 0) {
+      html += `<div class="xxbj-review-head">★ 串背複習（緊讀 5 遍）</div>`;
+      html += reviewVerses.map(renderOne).join('');
+    }
+    return html;
+  }
+
+  /**
    * 渲染頌文 HTML（依品目分組、帶頌號，完整支援三段記憶遮罩）
    */
   function renderStanzasHtml(stanzas, maskMode) {
@@ -428,7 +485,7 @@
     });
 
     // 今日分頁書目小標
-    ['gl', 'rxl'].forEach((bk) => {
+    ['gl', 'rxl', 'xxbj'].forEach((bk) => {
       const tid = todayScheduleByBook[bk];
       const sched = tid ? Store.getScheduleById(tid) : null;
       const el = $(`pill-meta-${bk}`);
@@ -436,13 +493,13 @@
       const p = Store.getProgress(sched.id);
       const tgt = Store.getTargetReps(sched);
       el.textContent = p.is_done
-        ? `✓ 今日已過關（${p.total_reps} 遍）`
+        ? `✓ 已過關（${p.total_reps} 遍）`
         : `${sched.date_label}・${p.total_reps}/${tgt} 遍`;
     });
   }
 
   function switchBook(bookId) {
-    if (bookId !== 'gl' && bookId !== 'rxl') return;
+    if (bookId !== 'gl' && bookId !== 'rxl' && bookId !== 'xxbj') return;
     currentBook = bookId;
     currentScope = 'day';
     randomDrillRanges = null;
@@ -468,11 +525,14 @@
     const targetReps = Store.getTargetReps(sched);
     const stats = Store.getOverallStats();
     const isRxl = sched.bookId === 'rxl';
+    const isXxbj = sched.bookId === 'xxbj';
 
     updateBookSwitcherUI();
 
     // 頂部倒數依目前書目顯示
-    $('header-countdown').textContent = isRxl
+    $('header-countdown').textContent = isXxbj
+      ? `修心八偈・距 1/31 圓滿倒數 ${stats.xxbjDaysLeft} 天`
+      : isRxl
       ? `入行論・距 6/30 驗收倒數 ${stats.rxlDaysLeft} 天`
       : `聽聞軌理・距 5/31 會考倒數 ${stats.daysLeft} 天`;
 
@@ -488,8 +548,11 @@
     // 範圍切換按鈕文字與狀態
     const scopeBtns = document.querySelectorAll('#scope-control .seg-btn');
     scopeBtns.forEach((btn) => {
+      if (btn.dataset.scope === 'week') {
+        btn.textContent = isXxbj ? '累積進度' : '本週串背';
+      }
       if (btn.dataset.scope === 'section') {
-        btn.textContent = isRxl ? '本區全段' : '本段累計';
+        btn.textContent = isXxbj ? '全文八偈' : isRxl ? '本區全段' : '本段累計';
       }
       btn.classList.toggle('active', btn.dataset.scope === currentScope);
     });
@@ -528,7 +591,14 @@
     const hintPieces = [];
     let html = '';
 
-    if (isRxl) {
+    if (isXxbj) {
+      const resolved = resolveXxbjVerses(sched, currentScope);
+      if (resolved.hint) hintPieces.push(resolved.hint);
+      if (resolved.summary) {
+        html += `<div class="scripture-summary-box">${Mask.escapeHtml(resolved.summary)}</div>`;
+      }
+      html += `<div class="stanza-list">${renderXxbjVersesHtml(resolved.mainVerses, resolved.reviewVerses, currentMask)}</div>`;
+    } else if (isRxl) {
       const resolved = resolveRxlStanzas(sched, currentScope);
       if (resolved.hint) hintPieces.push(resolved.hint);
       if (resolved.summary) {
@@ -603,6 +673,12 @@
   function getPlainTextForSchedule(scheduleId) {
     const sched = Store.getScheduleById(scheduleId);
     if (!sched) return '';
+    if (sched.bookId === 'xxbj') {
+      const resolved = resolveXxbjVerses(sched, 'day');
+      return [...(resolved.mainVerses || []), ...(resolved.reviewVerses || [])]
+        .map((v) => v.text)
+        .join('\n');
+    }
     if (sched.bookId === 'rxl') {
       const resolved = resolveRxlStanzas(sched, 'day');
       return (resolved.stanzas || []).map((st) => st.text).join('\n');
@@ -808,7 +884,21 @@
   function renderScheduleFilters() {
     const curFilter = filterByBook[currentBook] || 'all';
     const filters =
-      currentBook === 'rxl'
+      currentBook === 'xxbj'
+        ? [
+            { key: 'all', label: '全部 (22週)' },
+            { key: '第1偈', label: '第1偈' },
+            { key: '第2偈', label: '第2偈' },
+            { key: '第3偈', label: '第3偈' },
+            { key: '第4偈', label: '第4偈' },
+            { key: '第5偈', label: '第5偈' },
+            { key: '第6偈', label: '第6偈' },
+            { key: '第7偈', label: '第7偈' },
+            { key: '第8偈', label: '第8偈' },
+            { key: '總串', label: '總串(1-8偈)' },
+            { key: 'weak', label: '⭐ 易錯加強' }
+          ]
+        : currentBook === 'rxl'
         ? [
             { key: 'all', label: '全部' },
             { key: 'stage:1', label: '階段一(喚醒)' },
@@ -845,7 +935,15 @@
     renderScheduleFilters();
 
     const stats = Store.getOverallStats();
-    if (currentBook === 'rxl') {
+    if (currentBook === 'xxbj') {
+      const pct = Math.round((stats.xxbjDoneCount / Math.max(1, stats.xxbjTotalCount)) * 100);
+      $('sched-mastered-chars').textContent = `${stats.xxbjDoneCount}/${stats.xxbjTotalCount}`;
+      $('sched-lbl-1').textContent = '22 週熟背天數';
+      $('sched-done-days').textContent = `${pct}%`;
+      $('sched-lbl-2').textContent = '修心八偈完成率';
+      $('sched-days-left').textContent = stats.xxbjDaysLeft;
+      $('sched-lbl-3').textContent = '距 1/31 圓滿天數';
+    } else if (currentBook === 'rxl') {
       $('sched-mastered-chars').textContent = `${stats.rxlStage1Done}/${stats.rxlStage1Total}`;
       $('sched-lbl-1').textContent = '階段一細檢進度';
       $('sched-done-days').textContent = `${stats.rxlDoneCount}/${stats.rxlTotalCount}`;
@@ -873,6 +971,7 @@
       if (curFilter.startsWith('stage:')) {
         return s.stage === Number(curFilter.split(':')[1]);
       }
+      if (s.filterKey) return s.filterKey === curFilter;
       return s.section === curFilter;
     });
 
@@ -897,13 +996,16 @@
           s.type === '週末串背' ||
           s.type === '週末總檢' ||
           s.type === '春節緩衝' ||
-          s.type === '隨機抽背';
+          s.type === '隨機抽背' ||
+          s.type === '整偈緊讀';
         const isSprint =
           s.type === '全篇總串' ||
           s.type === '三品全串' ||
-          s.type === '模擬驗收';
+          s.type === '模擬驗收' ||
+          s.type === '半篇總串' ||
+          s.type === '全文總串';
         const tagClass = isHighlight ? 'weekend' : isSprint ? 'stage5' : '';
-        const preview = s.content || s.summary || '';
+        const preview = s.bookId === 'xxbj' ? (s.summary || s.content || '') : (s.content || s.summary || '');
         const classes = ['sched-item'];
         if (isToday) classes.push('is-today');
         if (p.is_done) classes.push('is-done');
@@ -2600,7 +2702,7 @@
     const res = await Store.autoSyncFromCloud(minIntervalMs);
     if (res && res.ok) {
       // 若使用者尚未手動切換日期，同步後依最新進度自動定位（今日已達標熟背則進下一段）
-      ['gl', 'rxl'].forEach((bk) => {
+      ['gl', 'rxl', 'xxbj'].forEach((bk) => {
         if (!userNavigatedByBook[bk]) {
           currentScheduleByBook[bk] = findInitialScheduleIdForBook(bk);
         }
@@ -2624,15 +2726,17 @@
 
     todayScheduleByBook.gl = findTodayScheduleIdForBook('gl');
     todayScheduleByBook.rxl = findTodayScheduleIdForBook('rxl');
+    todayScheduleByBook.xxbj = findTodayScheduleIdForBook('xxbj');
     currentScheduleByBook.gl = findInitialScheduleIdForBook('gl');
     currentScheduleByBook.rxl = findInitialScheduleIdForBook('rxl');
+    currentScheduleByBook.xxbj = findInitialScheduleIdForBook('xxbj');
 
     const settings = Store.getSettings();
     const startPref = settings.startBook || 'last';
-    if (startPref === 'gl' || startPref === 'rxl') {
+    if (startPref === 'gl' || startPref === 'rxl' || startPref === 'xxbj') {
       currentBook = startPref;
     } else {
-      currentBook = settings.activeBook === 'rxl' ? 'rxl' : 'gl';
+      currentBook = ['gl', 'rxl', 'xxbj'].includes(settings.activeBook) ? settings.activeBook : 'gl';
     }
 
     const pill = $('sync-status-pill');
