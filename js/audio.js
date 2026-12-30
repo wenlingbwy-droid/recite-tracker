@@ -21,6 +21,166 @@ window.ReciteAudio = (() => {
   let onStateChange = () => {};
   let onComplete = () => {};
   let onRecordChange = () => {};
+  let onSpeechChange = () => {};
+
+  // 瀏覽器內建即時朗讀狀態（免費備援，免 API Key）
+  let speechLoopTimer = null;
+  const speechState = {
+    scheduleId: null,
+    status: 'idle', // 'idle' | 'speaking'
+    currentRound: 0,
+    targetRounds: 1
+  };
+
+  function emitSpeechState() {
+    onSpeechChange({ ...speechState });
+  }
+
+  function pickZhTwVoice() {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    return (
+      voices.find((v) => /zh[-_]TW/i.test(v.lang)) ||
+      voices.find((v) => /zh[-_]Hant/i.test(v.lang)) ||
+      voices.find((v) => /^zh/i.test(v.lang)) ||
+      null
+    );
+  }
+
+  function stopSpeech() {
+    if (speechLoopTimer) {
+      clearTimeout(speechLoopTimer);
+      speechLoopTimer = null;
+    }
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+    speechState.scheduleId = null;
+    speechState.status = 'idle';
+    speechState.currentRound = 0;
+    emitSpeechState();
+  }
+
+  function speakTimes(scheduleId, rawText, repeatCount = 1) {
+    if (!('speechSynthesis' in window)) {
+      throw new Error('此瀏覽器不支援內建語音朗讀');
+    }
+    const cleanText = String(rawText || '').replace(/‧/g, '，').trim();
+    if (!cleanText) throw new Error('沒有可朗讀的原文內容');
+
+    stop();
+    stopSpeech();
+
+    speechState.scheduleId = scheduleId;
+    speechState.status = 'speaking';
+    speechState.targetRounds = Math.max(1, Number(repeatCount) || 1);
+    speechState.currentRound = 1;
+    emitSpeechState();
+
+    const speakOneRound = () => {
+      if (speechState.status !== 'speaking' || speechState.scheduleId !== scheduleId) return;
+      const utt = new SpeechSynthesisUtterance(cleanText);
+      utt.lang = 'zh-TW';
+      utt.rate = Math.max(0.7, Math.min(1.4, state.speed || 1.0));
+      const voice = pickZhTwVoice();
+      if (voice) utt.voice = voice;
+
+      utt.onend = () => {
+        if (speechState.status !== 'speaking' || speechState.scheduleId !== scheduleId) return;
+        if (speechState.currentRound < speechState.targetRounds) {
+          speechState.currentRound += 1;
+          emitSpeechState();
+          speechLoopTimer = setTimeout(speakOneRound, 600);
+        } else {
+          const doneRounds = speechState.targetRounds;
+          speechState.scheduleId = null;
+          speechState.status = 'idle';
+          speechState.currentRound = 0;
+          emitSpeechState();
+          onComplete({ scheduleId, targetRounds: doneRounds, isSpeech: true });
+        }
+      };
+
+      utt.onerror = () => {
+        stopSpeech();
+      };
+
+      window.speechSynthesis.speak(utt);
+    };
+
+    speakOneRound();
+  }
+
+  function getSpeechState() {
+    return { ...speechState };
+  }
+
+  /**
+   * 呼叫 GAS + Gemini TTS 產生音檔並直接存進 Google Drive 與本機快取
+   */
+  async function generateTtsAudio(scheduleId, rawText, labelHint = '') {
+    const cleanText = String(rawText || '').trim();
+    if (!cleanText) throw new Error('此進度沒有可朗讀的原文內容');
+
+    const Store = window.ReciteStore;
+    const settings = Store.getSettings();
+    const gasUrl = (settings.gasUrl || '').trim();
+    const apiKey = (settings.geminiApiKey || '').trim();
+    if (!gasUrl) {
+      throw new Error('尚未設定 Google Sheets 雲端同步網址，請先至「系統設定」完成設定');
+    }
+    if (!apiKey) {
+      throw new Error('請先至「系統設定 → Gemini AI 語音（TTS）」填入免費的 Gemini API Key');
+    }
+
+    const sched = Store.getScheduleById(scheduleId);
+    const prog = Store.getProgress(scheduleId);
+    const scheduleRow = sched
+      ? {
+          id: sched.id,
+          book: sched.book,
+          section: sched.section,
+          target_date: sched.target_date,
+          type: sched.type,
+          content: sched.content || sched.summary || '',
+          char_count: sched.char_count,
+          target_reps: Store.getTargetReps(sched),
+          total_reps: prog.total_reps,
+          is_done: prog.is_done,
+          is_weak: prog.is_weak,
+          note: prog.note
+        }
+      : null;
+
+    const res = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'generate_tts',
+        schedule_id: scheduleId,
+        api_key: apiKey,
+        voice: settings.ttsVoice || 'Kore',
+        model: settings.ttsModel || 'gemini-2.5-flash-preview-tts',
+        folder_id: settings.audioDriveFolder || '',
+        label: labelHint || (sched ? `${sched.section}_${sched.date_label || ''}` : scheduleId),
+        text: cleanText,
+        schedule_row: scheduleRow
+      })
+    });
+    if (!res.ok) throw new Error(`TTS 產生失敗（HTTP ${res.status}）`);
+    const data = await res.json();
+    if (!data || !data.ok || !data.file_id) {
+      throw new Error((data && data.error) || 'Gemini TTS 產生失敗，請確認 GAS 已更新至 v2.2 並開啟外部連線權限');
+    }
+
+    // 直接快取 GAS 回傳的音檔內容，產生完即可立刻播放零等待
+    if (data.base64) {
+      const blob = base64ToBlob(data.base64, data.mime_type || 'audio/wav');
+      await saveBlobToCache(data.file_id, blob);
+    }
+    Store.saveAudioInfo(scheduleId, data.file_id, data.file_name || `${scheduleId}_TTS.wav`);
+    return data;
+  }
 
   // 錄音器狀態
   let mediaRecorder = null;
@@ -561,14 +721,16 @@ window.ReciteAudio = (() => {
     return { ...state };
   }
 
-  function setListeners({ onChange, onDone, onRecord }) {
+  function setListeners({ onChange, onDone, onRecord, onSpeech }) {
     if (onChange) onStateChange = onChange;
     if (onDone) onComplete = onDone;
     if (onRecord) onRecordChange = onRecord;
+    if (onSpeech) onSpeechChange = onSpeech;
   }
 
   return {
     uploadAudio,
+    generateTtsAudio,
     playTimes,
     togglePause,
     stop,
@@ -581,6 +743,9 @@ window.ReciteAudio = (() => {
     togglePreviewPlay,
     uploadRecordedAudio,
     getRecordState,
+    speakTimes,
+    stopSpeech,
+    getSpeechState,
     setListeners
   };
 })();

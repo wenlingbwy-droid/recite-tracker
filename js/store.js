@@ -48,6 +48,9 @@ window.ReciteStore = (() => {
         haptic: true,
         gasUrl: '',
         audioDriveFolder: '',
+        geminiApiKey: '',
+        ttsVoice: 'Kore',
+        ttsModel: 'gemini-2.5-flash-preview-tts',
         goodDeedsGasId: '',
         goodDeedsDeedName: '背書',
         goodDeedsLastCheckedDate: '',
@@ -268,6 +271,9 @@ window.ReciteStore = (() => {
     return {
       defaultTargetReps: Number(state.settings.defaultTargetReps || 10),
       audioDriveFolder: String(state.settings.audioDriveFolder || '').trim(),
+      geminiApiKey: String(state.settings.geminiApiKey || '').trim(),
+      ttsVoice: String(state.settings.ttsVoice || 'Kore').trim(),
+      ttsModel: String(state.settings.ttsModel || 'gemini-2.5-flash-preview-tts').trim(),
       goodDeedsGasId: String(state.settings.goodDeedsGasId || '').trim(),
       goodDeedsDeedName: String(state.settings.goodDeedsDeedName || '背書').trim() || '背書'
     };
@@ -698,6 +704,15 @@ window.ReciteStore = (() => {
         }
         if (data.settings.audioDriveFolder !== undefined) {
           state.settings.audioDriveFolder = String(data.settings.audioDriveFolder || '').trim();
+        }
+        if (data.settings.geminiApiKey !== undefined) {
+          state.settings.geminiApiKey = String(data.settings.geminiApiKey || '').trim();
+        }
+        if (data.settings.ttsVoice) {
+          state.settings.ttsVoice = String(data.settings.ttsVoice).trim();
+        }
+        if (data.settings.ttsModel) {
+          state.settings.ttsModel = String(data.settings.ttsModel).trim();
         }
         if (data.settings.goodDeedsGasId !== undefined) {
           state.settings.goodDeedsGasId = String(data.settings.goodDeedsGasId || '').trim();

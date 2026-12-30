@@ -30,8 +30,8 @@ window.ReciteData = (() => {
     { id: 'book-10', name: '廣論祈願文（全）', category: '經典與讚頌', chars: 252, defaultStatus: 'done', linkedChantId: 'CHANT-06' },
     { id: 'book-11', name: '廣論 歸敬頌（一）', category: '廣論系列', chars: 163, defaultStatus: 'todo' },
     { id: 'book-12', name: '廣論 歸敬頌（二）', category: '廣論系列', chars: 158, defaultStatus: 'todo' },
-    { id: 'book-13', name: '廣論 聽聞軌理（一）', category: '廣論系列', chars: 546, defaultStatus: 'done' },
-    { id: 'book-14', name: '廣論 聽聞軌理（二）', category: '廣論系列', chars: 568, defaultStatus: 'done' },
+    { id: 'book-13', name: '廣論 聽聞軌理（一）', category: '廣論系列', chars: 546, defaultStatus: 'done', linkedChantId: 'CHANT-07' },
+    { id: 'book-14', name: '廣論 聽聞軌理（二）', category: '廣論系列', chars: 568, defaultStatus: 'done', linkedChantId: 'CHANT-08' },
     { id: 'book-15', name: '廣論 聽聞軌理（三）', category: '廣論系列', chars: 501, defaultStatus: 'doing', linkedSection: '聽聞軌理（三）' },
     { id: 'book-16', name: '廣論 聽聞軌理（四）', category: '廣論系列', chars: 552, defaultStatus: 'todo', linkedSection: '聽聞軌理（四）' },
     { id: 'book-17', name: '廣論 聽聞軌理（五）', category: '廣論系列', chars: 683, defaultStatus: 'todo', linkedSection: '聽聞軌理（五）' },
@@ -1250,7 +1250,7 @@ window.ReciteData = (() => {
       char_count: 1114,
       target_reps: 7,
       summary: '舊段回溫：每日串背（一）＋（二）（如何講聽～而致損壞，1,114 字）',
-      content: '【舊段回溫任務】\n請搭配手邊課誦本／廣論背誦本，每日完整串背《聽聞軌理（一）》546 字 ＋《聽聞軌理（二）》568 字（如何講聽～於所教誡起藥品想者…而致損壞），合計 1,114 字。'
+      review_ids: ['CHANT-07', 'CHANT-08']
     },
     {
       id: 'LR-TW-S5-03',
@@ -1310,6 +1310,7 @@ window.ReciteData = (() => {
       char_count: 3386,
       target_reps: 10,
       summary: '全篇總串：每 1～2 天完整背完（一）～（六）全篇一次（3,386 字）',
+      review_prefix_ids: ['CHANT-07', 'CHANT-08'],
       review_sections: ['聽聞軌理（三）', '聽聞軌理（四）', '聽聞軌理（五）', '聽聞軌理（六）']
     },
     {
@@ -1326,6 +1327,7 @@ window.ReciteData = (() => {
       target_reps: 6,
       milestone: '會考計時模擬驗收（扣分 ≤ 5 分）',
       summary: '計時模擬考：依標準計時分段驗收（（一）～（四）、（六）限時 6 分鐘；（五）限時 7 分鐘），每段目標扣分 ≤ 5 分',
+      review_prefix_ids: ['CHANT-07', 'CHANT-08'],
       review_sections: ['聽聞軌理（三）', '聽聞軌理（四）', '聽聞軌理（五）', '聽聞軌理（六）']
     }
   ];

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=2.3" />
+  <link rel="stylesheet" href="./css/style.css?v=2.4" />
 </head>
 <body>
   <div class="app-shell">
@@ -658,6 +658,43 @@
                 </div>
               </div>
 
+              <!-- Gemini AI 語音（TTS 產生音檔）設定 -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">AI 語音產生音檔（Gemini TTS）</h2>
+                  <span class="badge badge-subtle" id="tts-status-badge">未設定 Key</span>
+                </div>
+                <p class="helper-text">填入 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">Google AI Studio</a> 免費申請的 <strong>Gemini API Key</strong> 後，即可在各進度一鍵產生自然國語佛經朗讀音檔（含佛學讀音校正）並自動存至 Google Drive。未填 Key 仍可使用免費瀏覽器即時朗讀。</p>
+                <div class="gas-input-group">
+                  <input type="password" id="setting-gemini-key" class="text-input" placeholder="AIzaSy...（Gemini API Key）" autocomplete="off" />
+                </div>
+                <div class="form-row-2" style="margin-bottom:10px;">
+                  <div class="form-field">
+                    <label for="setting-tts-voice">朗讀聲線</label>
+                    <select id="setting-tts-voice" class="setting-select">
+                      <option value="Kore">Kore（沉穩溫潤女聲）</option>
+                      <option value="Aoede">Aoede（柔和清晰女聲）</option>
+                      <option value="Sulafat">Sulafat（溫和平靜）</option>
+                      <option value="Charon">Charon（莊重低沉男聲）</option>
+                      <option value="Fenrir">Fenrir（穩健男聲）</option>
+                      <option value="Puck">Puck（自然輕快）</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="setting-tts-model">TTS 模型</label>
+                    <select id="setting-tts-model" class="setting-select">
+                      <option value="gemini-2.5-flash-preview-tts">Gemini 2.5 Flash TTS</option>
+                      <option value="gemini-3.1-flash-tts-preview">Gemini 3.1 Flash TTS</option>
+                      <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn btn-primary btn-sm" id="btn-save-tts-settings" type="button">儲存 TTS 設定</button>
+                  <button class="btn btn-outline btn-sm" id="btn-toggle-gemini-key" type="button">顯示金鑰</button>
+                </div>
+              </div>
+
               <!-- 備份與 CSV 匯出 -->
               <div class="card">
                 <div class="card-header">
@@ -676,7 +713,7 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">系統資訊</h2>
-                  <span class="badge badge-accent" id="setting-version-badge">v2.3</span>
+                  <span class="badge badge-accent" id="setting-version-badge">v2.4</span>
                 </div>
                 <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
                 <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
@@ -732,12 +769,12 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=2.3"></script>
-  <script src="./js/data_rxl.js?v=2.3"></script>
-  <script src="./js/data_chants.js?v=2.3"></script>
-  <script src="./js/mask.js?v=2.3"></script>
-  <script src="./js/store.js?v=2.3"></script>
-  <script src="./js/audio.js?v=2.3"></script>
-  <script src="./js/app.js?v=2.3"></script>
+  <script src="./js/data.js?v=2.4"></script>
+  <script src="./js/data_rxl.js?v=2.4"></script>
+  <script src="./js/data_chants.js?v=2.4"></script>
+  <script src="./js/mask.js?v=2.4"></script>
+  <script src="./js/store.js?v=2.4"></script>
+  <script src="./js/audio.js?v=2.4"></script>
+  <script src="./js/app.js?v=2.4"></script>
 </body>
 </html>

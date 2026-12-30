@@ -9,11 +9,12 @@
   const DataRXL = window.ReciteDataRXL;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.3';
+  const APP_VERSION = 'v2.4';
 
-  // 音檔上傳狀態
+  // 音檔上傳與 TTS 生成狀態
   let audioUploadTargetId = null;
   let uploadingScheduleId = null;
+  let generatingTtsScheduleId = null;
 
   // UI 狀態
   let currentTab = 'tab-today';
@@ -195,12 +196,21 @@
     return [{ ch: pick.ch, from: start, to: start + 4 }];
   }
 
+  function getItemTextContent(item) {
+    if (!item) return '';
+    if (item.content) return item.content;
+    if (Array.isArray(item.blocks) && item.blocks.length > 0) {
+      return item.blocks.map((b) => (b.paragraphs || []).join('\n\n')).join('\n\n');
+    }
+    return item.summary || '';
+  }
+
   /**
    * 組合《廣論》或自訂項目在目前範圍要顯示的段落清單
    */
   function resolveProsePassages(sched, scope) {
     const all = Store.getSchedulesByBook('gl');
-    const byId = new Map(all.map((s) => [s.id, s]));
+    const byId = new Map(Store.getAllSchedules().map((s) => [s.id, s]));
 
     if (scope === 'week') {
       const weekItems = all.filter(
@@ -227,7 +237,14 @@
     }
 
     if (Array.isArray(sched.review_ids) && sched.review_ids.length > 0) {
-      const items = sched.review_ids.map((id) => byId.get(id)).filter(Boolean);
+      const items = sched.review_ids
+        .map((id) => byId.get(id))
+        .filter(Boolean)
+        .map((item) => ({
+          ...item,
+          date_label: item.bookId === 'chant' ? (item.shortTitle || item.section) : item.date_label,
+          content: getItemTextContent(item)
+        }));
       return {
         summary: sched.summary,
         hint: `串背範圍：共 ${items.length} 段，合計 ${sched.char_count} 字`,
@@ -236,12 +253,25 @@
     }
 
     if (Array.isArray(sched.review_sections) && sched.review_sections.length > 0) {
-      const items = all.filter(
+      const prefixItems = Array.isArray(sched.review_prefix_ids)
+        ? sched.review_prefix_ids
+            .map((id) => byId.get(id))
+            .filter(Boolean)
+            .map((item) => ({
+              ...item,
+              date_label: item.shortTitle || item.section,
+              content: getItemTextContent(item)
+            }))
+        : [];
+      const secItems = all.filter(
         (s) => sched.review_sections.includes(s.section) && s.type === '新進度'
       );
+      const items = [...prefixItems, ...secItems];
+      const prefixNames = prefixItems.map((i) => i.shortTitle || i.section);
+      const allSecNames = [...prefixNames, ...sched.review_sections];
       return {
         summary: sched.summary,
-        hint: `複習段落：${sched.review_sections.join(' ＋ ')}（共 ${items.length} 句段）`,
+        hint: `複習段落：${allSecNames.join(' ＋ ')}（共 ${items.length} 句段）`,
         items
       };
     }
@@ -556,6 +586,28 @@
     return `${m}:${r}`;
   }
 
+  function getPlainTextForSchedule(scheduleId) {
+    const sched = Store.getScheduleById(scheduleId);
+    if (!sched) return '';
+    if (sched.bookId === 'rxl') {
+      const resolved = resolveRxlStanzas(sched, 'day');
+      return (resolved.stanzas || []).map((st) => st.text).join('\n');
+    }
+    if (sched.bookId === 'chant') {
+      if (Array.isArray(sched.blocks) && sched.blocks.length > 0) {
+        return sched.blocks
+          .map((b) => (b.paragraphs || []).join('\n'))
+          .join('\n');
+      }
+      return String(sched.content || '').trim();
+    }
+    const resolved = resolveProsePassages(sched, 'day');
+    return (resolved.items || [])
+      .map((item) => item.content || '')
+      .filter(Boolean)
+      .join('\n');
+  }
+
   function renderAudioCard(containerId, scheduleId) {
     const el = $(containerId);
     if (!el || !scheduleId) return;
@@ -563,9 +615,17 @@
     const prog = Store.getProgress(scheduleId);
     const aState = AudioCtrl ? AudioCtrl.getState() : { status: 'idle', speed: 1.0 };
     const rState = AudioCtrl ? AudioCtrl.getRecordState() : { status: 'idle' };
+    const sState = AudioCtrl && AudioCtrl.getSpeechState ? AudioCtrl.getSpeechState() : { status: 'idle' };
     const isUploading = uploadingScheduleId === scheduleId;
+    const isGeneratingTts = generatingTtsScheduleId === scheduleId;
+    const isSpeakingThis = sState.scheduleId === scheduleId && sState.status === 'speaking';
 
     el.dataset.scheduleId = scheduleId;
+
+    if (isGeneratingTts) {
+      el.innerHTML = `<div class="audio-uploading-row">✨ 正在用 Gemini TTS 產生音檔並存入 Google Drive，請稍候約 5～15 秒…</div>`;
+      return;
+    }
 
     if (isUploading) {
       el.innerHTML = `<div class="audio-uploading-row">⏳ 正在上傳音檔至 Google Drive，請稍候…</div>`;
@@ -608,15 +668,30 @@
       return;
     }
 
+    const speechFallbackHtml = `
+      <div class="speech-fallback-row">
+        <span class="speech-fallback-lbl">${isSpeakingThis ? `🔊 內建朗讀中（第 ${sState.currentRound}/${sState.targetRounds} 次）` : '🔊 免費內建即時朗讀'}</span>
+        <div class="speech-mini-group">
+          ${isSpeakingThis
+            ? '<button class="speech-mini-btn active" data-speech-stop type="button">⏹ 停止</button>'
+            : `<button class="speech-mini-btn" data-speech-play="${scheduleId}" data-times="1" type="button">1 次</button>
+               <button class="speech-mini-btn" data-speech-play="${scheduleId}" data-times="5" type="button">5 次</button>
+               <button class="speech-mini-btn" data-speech-play="${scheduleId}" data-times="10" type="button">10 次</button>`}
+        </div>
+      </div>
+    `;
+
     if (!prog.audio_file_id) {
       el.innerHTML = `
         <div class="audio-empty-row">
-          <span class="audio-empty-lbl">🎧 本段尚無念誦音檔</span>
+          <span class="audio-empty-lbl">🎧 本段尚無雲端音檔</span>
           <div class="audio-empty-actions">
-            <button class="btn btn-primary btn-sm" data-audio-rec-start="${scheduleId}" type="button">🎙 錄音</button>
-            <button class="btn btn-outline btn-sm" data-audio-upload="${scheduleId}" type="button">⬆ 上傳音檔</button>
+            <button class="btn btn-primary btn-sm" data-audio-tts-gen="${scheduleId}" type="button">✨ TTS 產檔</button>
+            <button class="btn btn-outline btn-sm" data-audio-rec-start="${scheduleId}" type="button">🎙 錄音</button>
+            <button class="btn btn-outline btn-sm" data-audio-upload="${scheduleId}" type="button">⬆ 上傳</button>
           </div>
         </div>
+        ${speechFallbackHtml}
       `;
       return;
     }
@@ -648,6 +723,7 @@
         </div>
         <div class="audio-header-actions">
           <button class="mini-btn" data-audio-speed type="button" title="切換播放速度">${aState.speed}x</button>
+          <button class="mini-btn" data-audio-tts-gen="${scheduleId}" type="button" title="用 Gemini TTS 重新產生音檔">✨</button>
           <button class="mini-btn" data-audio-rec-start="${scheduleId}" type="button" title="重新錄音">🎙</button>
           <button class="mini-btn" data-audio-upload="${scheduleId}" type="button" title="更換音檔">⬆</button>
           <button class="mini-btn" data-audio-remove="${scheduleId}" type="button" title="移除音檔連結">✕</button>
@@ -1189,6 +1265,10 @@
     }
     $('setting-audio-folder').value = settings.audioDriveFolder || '';
     $('audio-folder-badge').textContent = settings.audioDriveFolder ? '自訂資料夾' : '預設資料夾';
+    $('setting-gemini-key').value = settings.geminiApiKey || '';
+    $('setting-tts-voice').value = settings.ttsVoice || 'Kore';
+    $('setting-tts-model').value = settings.ttsModel || 'gemini-2.5-flash-preview-tts';
+    $('tts-status-badge').textContent = settings.geminiApiKey ? '已設定 Key ✓' : '未設定 Key';
     const verBadge = $('setting-version-badge');
     if (verBadge) verBadge.textContent = APP_VERSION;
   }
@@ -1713,8 +1793,80 @@
     $('btn-save-audio-folder').addEventListener('click', saveAudioFolder);
     $('setting-audio-folder').addEventListener('change', saveAudioFolder);
 
-    // 共用音檔上傳、錄音與播放事件（今日背誦 ＋ 常用隨誦）
+    // Gemini TTS 設定儲存與顯示切換
+    const saveTtsSettings = () => {
+      const key = ($('setting-gemini-key').value || '').trim();
+      const voice = $('setting-tts-voice').value || 'Kore';
+      const model = $('setting-tts-model').value || 'gemini-2.5-flash-preview-tts';
+      Store.updateSettings({ geminiApiKey: key, ttsVoice: voice, ttsModel: model }, { syncToCloud: true });
+      renderSettingsView();
+      showToast(key ? `已儲存 Gemini TTS 設定（聲線：${voice}）✓` : '已儲存聲線設定（尚未填入 Gemini API Key）');
+    };
+    $('btn-save-tts-settings').addEventListener('click', saveTtsSettings);
+    $('btn-toggle-gemini-key').addEventListener('click', () => {
+      const inp = $('setting-gemini-key');
+      const showing = inp.type === 'text';
+      inp.type = showing ? 'password' : 'text';
+      $('btn-toggle-gemini-key').textContent = showing ? '顯示金鑰' : '隱藏金鑰';
+    });
+
+    // 共用音檔上傳、TTS 產檔、錄音與播放事件（今日背誦 ＋ 常用隨誦）
     const handleAudioCardClick = async (e) => {
+      const ttsGenBtn = e.target.closest('[data-audio-tts-gen]');
+      if (ttsGenBtn && AudioCtrl) {
+        const settings = Store.getSettings();
+        if (!(settings.gasUrl || '').trim()) {
+          showToast('請先至「系統設定」設定 Google Sheets 雲端同步網址');
+          switchTab('tab-settings');
+          return;
+        }
+        if (!(settings.geminiApiKey || '').trim()) {
+          showToast('請先至「系統設定 → AI 語音產生音檔」填入免費 Gemini API Key');
+          switchTab('tab-settings');
+          return;
+        }
+        const sid = ttsGenBtn.dataset.audioTtsGen;
+        const text = getPlainTextForSchedule(sid);
+        if (!text) {
+          showToast('此進度沒有可朗讀的原文');
+          return;
+        }
+        const sched = Store.getScheduleById(sid);
+        const labelHint = sched ? `${sched.section}_${sched.date_label || ''}` : sid;
+        triggerHaptic(14);
+        generatingTtsScheduleId = sid;
+        refreshVisibleAudioCards();
+        try {
+          const res = await AudioCtrl.generateTtsAudio(sid, text, labelHint);
+          showToast(`AI 音檔「${res.file_name}」已產生並上傳雲端 ✓`);
+        } catch (err) {
+          showToast(`TTS 產生失敗：${err.message}`);
+        } finally {
+          generatingTtsScheduleId = null;
+          refreshVisibleAudioCards();
+        }
+        return;
+      }
+
+      const speechPlayBtn = e.target.closest('[data-speech-play]');
+      if (speechPlayBtn && AudioCtrl) {
+        const sid = speechPlayBtn.dataset.speechPlay;
+        const times = Number(speechPlayBtn.dataset.times || 1);
+        const text = getPlainTextForSchedule(sid);
+        triggerHaptic(10);
+        try {
+          AudioCtrl.speakTimes(sid, text, times);
+        } catch (err) {
+          showToast(err.message || '無法啟動瀏覽器朗讀');
+        }
+        return;
+      }
+
+      if (e.target.closest('[data-speech-stop]') && AudioCtrl) {
+        AudioCtrl.stopSpeech();
+        return;
+      }
+
       const recStartBtn = e.target.closest('[data-audio-rec-start]');
       if (recStartBtn && AudioCtrl) {
         if (!(Store.getSettings().gasUrl || '').trim()) {
@@ -1867,10 +2019,13 @@
             updateAudioProgressInPlace(aState);
           }
         },
-        onDone: ({ targetRounds }) => {
-          showToast(`音檔已播放完畢（共 ${targetRounds} 次）✓`);
+        onDone: ({ targetRounds, isSpeech }) => {
+          showToast(isSpeech ? `內建語音已朗讀完畢（共 ${targetRounds} 次）✓` : `音檔已播放完畢（共 ${targetRounds} 次）✓`);
         },
         onRecord: () => {
+          refreshVisibleAudioCards();
+        },
+        onSpeech: () => {
           refreshVisibleAudioCards();
         }
       });
