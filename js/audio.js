@@ -135,6 +135,7 @@ window.ReciteAudio = (() => {
 
     const sched = Store.getScheduleById(scheduleId);
     const prog = Store.getProgress(scheduleId);
+    const prevFileId = prog.audio_file_id || '';
     const scheduleRow = sched
       ? {
           id: sched.id,
@@ -179,6 +180,13 @@ window.ReciteAudio = (() => {
       await saveBlobToCache(data.file_id, blob);
     }
     Store.saveAudioInfo(scheduleId, data.file_id, data.file_name || `${scheduleId}_TTS.wav`);
+    // 清理本機舊音檔快取，避免重複佔用瀏覽器空間
+    if (prevFileId && prevFileId !== data.file_id) {
+      await deleteBlobFromCache(prevFileId);
+    }
+    if (data.replaced_file_id && data.replaced_file_id !== prevFileId && data.replaced_file_id !== data.file_id) {
+      await deleteBlobFromCache(data.replaced_file_id);
+    }
     return data;
   }
 
@@ -479,6 +487,24 @@ window.ReciteAudio = (() => {
     return objectUrl;
   }
 
+  async function deleteBlobFromCache(fileId) {
+    if (!fileId) return;
+    if (state.fileId === fileId) {
+      stop();
+    }
+    const oldUrl = blobUrlCache.get(fileId);
+    if (oldUrl) {
+      URL.revokeObjectURL(oldUrl);
+      blobUrlCache.delete(fileId);
+    }
+    if ('caches' in window) {
+      try {
+        const cache = await caches.open(AUDIO_CACHE_NAME);
+        await cache.delete(`https://recite-audio.local/${encodeURIComponent(fileId)}`);
+      } catch (_) {}
+    }
+  }
+
   async function getCachedBlobUrl(fileId) {
     if (blobUrlCache.has(fileId)) {
       return blobUrlCache.get(fileId);
@@ -545,6 +571,7 @@ window.ReciteAudio = (() => {
     const base64 = await fileToBase64(file);
     const sched = Store.getScheduleById(scheduleId);
     const prog = Store.getProgress(scheduleId);
+    const prevFileId = prog.audio_file_id || '';
     const scheduleRow = sched
       ? {
           id: sched.id,
@@ -584,6 +611,13 @@ window.ReciteAudio = (() => {
     // 立即快取剛上傳的本機音檔，馬上按播放不用重新下載
     await saveBlobToCache(data.file_id, file);
     Store.saveAudioInfo(scheduleId, data.file_id, data.file_name || file.name);
+    // 清理本機舊音檔快取，避免重複佔用瀏覽器空間
+    if (prevFileId && prevFileId !== data.file_id) {
+      await deleteBlobFromCache(prevFileId);
+    }
+    if (data.replaced_file_id && data.replaced_file_id !== prevFileId && data.replaced_file_id !== data.file_id) {
+      await deleteBlobFromCache(data.replaced_file_id);
+    }
     return data;
   }
 

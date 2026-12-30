@@ -1,5 +1,5 @@
 /**
- * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.5 資安強化版）
+ * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.6 資安強化＋自動清理舊音檔版）
  *
  * 資安強化內容（v2.5）：
  * 1. 機密資訊改存伺服器端 ScriptProperties（不寫入試算表、絕不回傳明文給前端）：
@@ -306,7 +306,7 @@ function handlePull_() {
 
   return jsonResponse_({
     ok: true,
-    version: '2.5',
+    version: '2.6',
     schedules,
     logs: logs.slice(-2000),
     books,
@@ -427,7 +427,7 @@ function doPost(e) {
       upsertByKey_(logSheet, LOG_HEADERS, 'id', payload.logs);
     }
 
-    return jsonResponse_({ ok: true, version: '2.5', syncedAt: new Date().toISOString() });
+    return jsonResponse_({ ok: true, version: '2.6', syncedAt: new Date().toISOString() });
   } catch (err) {
     return jsonResponse_({ ok: false, error: err.message });
   } finally {
@@ -509,6 +509,32 @@ function handleGoodDeedsCheckin_(payload) {
   return jsonResponse_({ ok: true, date: dateStr, deedName, data: json });
 }
 
+function getScheduleAudioFileId_(schedSheet, scheduleId) {
+  const lastRow = schedSheet.getLastRow();
+  if (lastRow <= 1 || !scheduleId) return '';
+  const idCol = SCHEDULE_HEADERS.indexOf('id') + 1;
+  const audioCol = SCHEDULE_HEADERS.indexOf('audio_file_id') + 1;
+  if (idCol <= 0 || audioCol <= 0) return '';
+  const rows = schedSheet.getRange(2, 1, lastRow - 1, Math.max(idCol, audioCol)).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i][idCol - 1] || '').trim() === scheduleId) {
+      return String(rows[i][audioCol - 1] || '').trim();
+    }
+  }
+  return '';
+}
+
+function trashOldAudioFileIfUnused_(oldFileId, newFileId) {
+  if (!oldFileId || oldFileId === newFileId) return '';
+  if (isWhitelistedAudioFileId_(oldFileId)) return '';
+  try {
+    DriveApp.getFileById(oldFileId).setTrashed(true);
+    return oldFileId;
+  } catch (_) {
+    return '';
+  }
+}
+
 function handleUploadAudio_(payload) {
   const scheduleId = String(payload.schedule_id || '').trim();
   const base64 = String(payload.base64 || '');
@@ -531,20 +557,26 @@ function handleUploadAudio_(payload) {
   // 安全強化：不設定 ANYONE_WITH_LINK，維持 100% 私人檔案（僅由 GAS 以本人身分串流讀取）
   const fileId = file.getId();
   const fileName = rawName;
+  let replacedFileId = '';
+
+  const schedSheet = getOrInitSheet_(SHEET_SCHEDULES, SCHEDULE_HEADERS);
+  const prevFileId = getScheduleAudioFileId_(schedSheet, scheduleId);
 
   if (payload.schedule_row && payload.schedule_row.id) {
-    const schedSheet = getOrInitSheet_(SHEET_SCHEDULES, SCHEDULE_HEADERS);
     const row = Object.assign({}, payload.schedule_row, {
       audio_file_id: fileId,
       audio_name: fileName
     });
     upsertByKey_(schedSheet, SCHEDULE_HEADERS, 'id', [row]);
+    // 新檔建置並登記完成後，將不再被任何進度引用的舊音檔安全移至 Google Drive 垃圾桶
+    replacedFileId = trashOldAudioFileIfUnused_(prevFileId, fileId);
   }
 
   return jsonResponse_({
     ok: true,
     file_id: fileId,
-    file_name: fileName
+    file_name: fileName,
+    replaced_file_id: replacedFileId
   });
 }
 
@@ -664,14 +696,19 @@ function handleGenerateTts_(payload) {
 
   // 安全強化：維持私人檔案，不設公開連結
   const fileId = file.getId();
+  let replacedFileId = '';
+
+  const schedSheet = getOrInitSheet_(SHEET_SCHEDULES, SCHEDULE_HEADERS);
+  const prevFileId = getScheduleAudioFileId_(schedSheet, scheduleId);
 
   if (payload.schedule_row && payload.schedule_row.id) {
-    const schedSheet = getOrInitSheet_(SHEET_SCHEDULES, SCHEDULE_HEADERS);
     const row = Object.assign({}, payload.schedule_row, {
       audio_file_id: fileId,
       audio_name: displayName
     });
     upsertByKey_(schedSheet, SCHEDULE_HEADERS, 'id', [row]);
+    // 新 TTS 音檔建置並登記完成後，將舊音檔安全移至 Google Drive 垃圾桶
+    replacedFileId = trashOldAudioFileIfUnused_(prevFileId, fileId);
   }
 
   return jsonResponse_({
@@ -680,7 +717,8 @@ function handleGenerateTts_(payload) {
     file_name: displayName,
     mime_type: finalMime,
     base64: Utilities.base64Encode(finalBytes),
-    model: usedModel
+    model: usedModel,
+    replaced_file_id: replacedFileId
   });
 }
 

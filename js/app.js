@@ -9,7 +9,7 @@
   const DataRXL = window.ReciteDataRXL;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.5.1';
+  const APP_VERSION = 'v2.6';
 
   // 音檔上傳與 TTS 生成狀態
   let audioUploadTargetId = null;
