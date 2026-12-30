@@ -9,12 +9,13 @@
   const DataRXL = window.ReciteDataRXL;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.5';
+  const APP_VERSION = 'v2.5.1';
 
   // 音檔上傳與 TTS 生成狀態
   let audioUploadTargetId = null;
   let uploadingScheduleId = null;
   let generatingTtsScheduleId = null;
+  const audioErrorBySchedule = {}; // scheduleId -> 完整錯誤訊息（常駐顯示直到關閉或重試）
 
   // UI 狀態
   let currentTab = 'tab-today';
@@ -53,17 +54,30 @@
   // ==================== Helpers ====================
   const $ = (id) => document.getElementById(id);
 
-  function showToast(msg) {
+  function showToast(msg, opts = {}) {
     const container = $('toast-container');
+    const isError =
+      opts.isError !== undefined
+        ? Boolean(opts.isError)
+        : /失敗|錯誤|拒絕|無法|不正確|中斷/.test(String(msg || ''));
+    const durationMs = opts.durationMs || (isError ? 8000 : 2400);
+
     const el = document.createElement('div');
-    el.className = 'toast';
+    el.className = isError ? 'toast toast-error' : 'toast';
     el.textContent = msg;
+    if (isError) el.title = '點擊關閉提示';
     container.appendChild(el);
-    setTimeout(() => {
+
+    let removed = false;
+    const dismiss = () => {
+      if (removed) return;
+      removed = true;
       el.style.opacity = '0';
       el.style.transition = 'opacity 0.25s ease';
       setTimeout(() => el.remove(), 260);
-    }, 2000);
+    };
+    if (isError) el.addEventListener('click', dismiss);
+    setTimeout(dismiss, durationMs);
   }
 
   function triggerHaptic(ms = 14) {
@@ -682,6 +696,19 @@
       </div>
     `;
 
+    const errMsg = audioErrorBySchedule[scheduleId] || '';
+    const errBoxHtml = errMsg
+      ? `
+        <div class="audio-error-box" role="alert">
+          <div class="audio-error-text">⚠️ ${Mask.escapeHtml(errMsg)}</div>
+          <div class="audio-error-actions">
+            <button class="mini-btn" data-audio-err-copy="${safeSid}" type="button">複製錯誤訊息</button>
+            <button class="mini-btn" data-audio-err-dismiss="${safeSid}" type="button">關閉</button>
+          </div>
+        </div>
+      `
+      : '';
+
     if (!prog.audio_file_id) {
       el.innerHTML = `
         <div class="audio-empty-row">
@@ -693,6 +720,7 @@
           </div>
         </div>
         ${speechFallbackHtml}
+        ${errBoxHtml}
       `;
       return;
     }
@@ -748,6 +776,7 @@
           <button class="btn btn-outline btn-sm" data-audio-stop type="button">⏹ 停止</button>
         </div>
       ` : ''}
+      ${errBoxHtml}
     `;
   }
 
@@ -1908,6 +1937,32 @@
 
     // 共用音檔上傳、TTS 產檔、錄音與播放事件（今日背誦 ＋ 常用隨誦）
     const handleAudioCardClick = async (e) => {
+      const errCopyBtn = e.target.closest('[data-audio-err-copy]');
+      if (errCopyBtn) {
+        const sid = errCopyBtn.dataset.audioErrCopy;
+        const msg = audioErrorBySchedule[sid] || '';
+        if (msg) {
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(msg);
+              showToast('已複製完整錯誤訊息 ✓');
+            } else {
+              window.prompt('請複製以下錯誤訊息：', msg);
+            }
+          } catch (_) {
+            window.prompt('請複製以下錯誤訊息：', msg);
+          }
+        }
+        return;
+      }
+
+      const errDismissBtn = e.target.closest('[data-audio-err-dismiss]');
+      if (errDismissBtn) {
+        delete audioErrorBySchedule[errDismissBtn.dataset.audioErrDismiss];
+        refreshVisibleAudioCards();
+        return;
+      }
+
       const ttsGenBtn = e.target.closest('[data-audio-tts-gen]');
       if (ttsGenBtn && AudioCtrl) {
         const settings = Store.getSettings();
@@ -1931,13 +1986,16 @@
         const sched = Store.getScheduleById(sid);
         const labelHint = sched ? `${sched.section}_${sched.date_label || ''}` : sid;
         triggerHaptic(14);
+        delete audioErrorBySchedule[sid];
         generatingTtsScheduleId = sid;
         refreshVisibleAudioCards();
         try {
           const res = await AudioCtrl.generateTtsAudio(sid, text, labelHint);
           showToast(`AI 音檔「${res.file_name}」已產生並上傳雲端 ✓`);
         } catch (err) {
-          showToast(`TTS 產生失敗：${err.message}`);
+          const fullErr = `TTS 產生失敗：${err.message || err}`;
+          audioErrorBySchedule[sid] = fullErr;
+          showToast(fullErr, { isError: true });
         } finally {
           generatingTtsScheduleId = null;
           refreshVisibleAudioCards();
@@ -2003,13 +2061,16 @@
       const recUploadBtn = e.target.closest('[data-audio-rec-upload]');
       if (recUploadBtn && AudioCtrl) {
         const sid = recUploadBtn.dataset.audioRecUpload;
+        delete audioErrorBySchedule[sid];
         uploadingScheduleId = sid;
         refreshVisibleAudioCards();
         try {
           const res = await AudioCtrl.uploadRecordedAudio();
           showToast(`錄音「${res.file_name}」已上傳至雲端 ✓`);
         } catch (err) {
-          showToast(`上傳失敗：${err.message}`);
+          const fullErr = `錄音上傳失敗：${err.message || err}`;
+          audioErrorBySchedule[sid] = fullErr;
+          showToast(fullErr, { isError: true });
         } finally {
           uploadingScheduleId = null;
           refreshVisibleAudioCards();
@@ -2035,11 +2096,15 @@
         const times = Number(playBtn.dataset.times || 1);
         const prog = Store.getProgress(sid);
         if (!prog.audio_file_id) return;
+        delete audioErrorBySchedule[sid];
         triggerHaptic(12);
         try {
           await AudioCtrl.playTimes(sid, prog.audio_file_id, times);
         } catch (err) {
-          showToast(err.message || '播放音檔失敗');
+          const fullErr = err.message || '播放音檔失敗';
+          audioErrorBySchedule[sid] = fullErr;
+          refreshVisibleAudioCards();
+          showToast(fullErr, { isError: true });
         }
         return;
       }
@@ -2091,13 +2156,16 @@
       if (!file || !audioUploadTargetId || !AudioCtrl) return;
 
       const targetId = audioUploadTargetId;
+      delete audioErrorBySchedule[targetId];
       uploadingScheduleId = targetId;
       refreshVisibleAudioCards();
       try {
         const res = await AudioCtrl.uploadAudio(targetId, file);
         showToast(`音檔「${res.file_name}」已上傳至雲端 ✓`);
       } catch (err) {
-        showToast(`上傳失敗：${err.message}`);
+        const fullErr = `音檔上傳失敗：${err.message || err}`;
+        audioErrorBySchedule[targetId] = fullErr;
+        showToast(fullErr, { isError: true });
       } finally {
         uploadingScheduleId = null;
         refreshVisibleAudioCards();

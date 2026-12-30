@@ -1,17 +1,17 @@
-const CACHE_NAME = 'recite-tracker-v2.5';
+const CACHE_NAME = 'recite-tracker-v2.5.1';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icons/icon.svg',
-  './css/style.css?v=2.5',
-  './js/data.js?v=2.5',
-  './js/data_rxl.js?v=2.5',
-  './js/data_chants.js?v=2.5',
-  './js/mask.js?v=2.5',
-  './js/store.js?v=2.5',
-  './js/audio.js?v=2.5',
-  './js/app.js?v=2.5'
+  './css/style.css?v=2.5.1',
+  './js/data.js?v=2.5.1',
+  './js/data_rxl.js?v=2.5.1',
+  './js/data_chants.js?v=2.5.1',
+  './js/mask.js?v=2.5.1',
+  './js/store.js?v=2.5.1',
+  './js/audio.js?v=2.5.1',
+  './js/app.js?v=2.5.1'
 ];
 
 self.addEventListener('install', (event) => {
