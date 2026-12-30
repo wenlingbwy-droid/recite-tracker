@@ -430,6 +430,7 @@ window.ReciteAudio = (() => {
     status: 'idle', // 'idle' | 'loading' | 'playing' | 'paused'
     currentRound: 0,
     targetRounds: 1,
+    autoCount: false,
     speed: 1.0,
     currentTime: 0,
     duration: 0
@@ -621,7 +622,7 @@ window.ReciteAudio = (() => {
     return data;
   }
 
-  async function playTimes(scheduleId, fileId, repeatCount = 1) {
+  async function playTimes(scheduleId, fileId, repeatCount = 1, options = {}) {
     if (!fileId) throw new Error('此進度尚未綁定音檔');
     clearLoopTimer();
     audioEl.pause();
@@ -631,6 +632,7 @@ window.ReciteAudio = (() => {
     state.targetRounds = Math.max(1, Number(repeatCount) || 1);
     state.currentRound = 1;
     state.currentTime = 0;
+    state.autoCount = Boolean(options && options.autoCount);
 
     // 先檢查是否已有快取（有快取時可在同一點擊事件內同步播放，對 iOS Safari 最友善）
     const cachedUrl = await getCachedBlobUrl(fileId);
@@ -698,6 +700,7 @@ window.ReciteAudio = (() => {
     state.status = 'idle';
     state.currentRound = 0;
     state.currentTime = 0;
+    state.autoCount = false;
     emitState();
   }
 
@@ -750,11 +753,13 @@ window.ReciteAudio = (() => {
     } else {
       const finished = {
         scheduleId: state.scheduleId,
-        targetRounds: state.targetRounds
+        targetRounds: state.targetRounds,
+        autoCount: Boolean(state.autoCount)
       };
       state.status = 'idle';
       state.currentRound = 0;
       state.currentTime = 0;
+      state.autoCount = false;
       emitState();
       onComplete(finished);
     }

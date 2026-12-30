@@ -273,55 +273,106 @@ button {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ==================== Multi-Book Switcher ==================== */
-.book-switcher {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+/* ==================== Compact Scalable Book Selector Bar ==================== */
+.book-selector-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
-.book-pill {
+.book-select-wrap {
+  position: relative;
+  flex: 1;
   min-width: 0;
-  text-align: left;
-  padding: 8px 9px;
-  border-radius: 13px;
-  background: var(--surface);
-  border: 1.5px solid var(--border);
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  background: var(--surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 13px;
   box-shadow: var(--shadow-sm);
-  transition: all 0.16s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.book-pill:active {
-  transform: scale(0.98);
-}
-
-.book-pill.active {
+.book-select-wrap:focus-within {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--surface) 82%, var(--accent-soft));
-  box-shadow: 0 3px 12px rgba(169, 68, 50, 0.12);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.book-pill-title {
-  font-size: 12px;
+.book-select-icon {
+  position: absolute;
+  left: 11px;
+  font-size: 15px;
+  pointer-events: none;
+}
+
+.book-select {
+  width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 11px 32px 11px 34px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--ink);
-  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.book-pill.active .book-pill-title {
+.book-select-chevron {
+  position: absolute;
+  right: 11px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  pointer-events: none;
+}
+
+.book-cycle-btn {
+  flex-shrink: 0;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.book-cycle-btn:hover {
+  border-color: var(--accent);
   color: var(--accent);
 }
 
-.book-pill-meta {
-  font-size: 11px;
+.book-cycle-btn:active {
+  transform: scale(0.95);
+}
+
+.book-cycle-btn.all-done {
+  background: var(--sage-soft);
+  border-color: transparent;
+  color: var(--sage);
+}
+
+.book-range-chip {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--ink-secondary);
-  font-weight: 500;
+  white-space: nowrap;
 }
 
 /* ==================== Stanza / Verse Layout (入行論) ==================== */
@@ -854,8 +905,8 @@ button {
   border-top: 1px solid var(--border);
   box-shadow: var(--shadow-bar);
   display: grid;
-  grid-template-columns: 48px 1fr 52px 58px;
-  gap: 8px;
+  grid-template-columns: 42px minmax(108px, 1fr) 46px 44px 52px;
+  gap: 6px;
   align-items: center;
   z-index: 35;
 }
@@ -914,6 +965,55 @@ button {
 
 .thumb-sub-btn:active {
   transform: scale(0.93);
+}
+
+.thumb-play-btn {
+  height: 54px;
+  border-radius: 14px;
+  background: var(--sage-soft);
+  border: 1px solid color-mix(in srgb, var(--sage) 30%, transparent);
+  color: var(--sage);
+  display: grid;
+  place-items: center;
+  transition: transform 0.1s ease, background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.thumb-play-btn:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.thumb-play-btn.is-playing {
+  background: var(--sage);
+  border-color: var(--sage);
+  color: #FFFDF8;
+  box-shadow: 0 3px 10px rgba(79, 122, 92, 0.28);
+}
+
+.thumb-play-btn.is-disabled,
+.thumb-play-btn:disabled {
+  background: var(--bg-subtle);
+  border-color: var(--border);
+  color: var(--ink-muted);
+  opacity: 0.42;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}
+
+.play-icon-svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+  display: block;
+}
+
+.play-icon-svg.spin {
+  fill: none;
+  animation: spinIcon 0.9s linear infinite;
+}
+
+@keyframes spinIcon {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .thumb-done-btn {
@@ -2141,7 +2241,7 @@ button {
 }
 
 .chant-thumb-bar {
-  grid-template-columns: 52px 1fr 56px;
+  grid-template-columns: 46px 1fr 50px 48px;
 }
 
 .chant-check-row {
@@ -2901,7 +3001,7 @@ button {
     box-shadow: var(--shadow-sm);
     background: var(--surface);
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 8px;
     z-index: auto;
   }
@@ -2922,8 +3022,13 @@ button {
     height: 44px;
   }
 
-  .thumb-bar #btn-toggle-done {
+  .thumb-bar #btn-thumb-play {
     order: 4;
+    height: 44px;
+  }
+
+  .thumb-bar #btn-toggle-done {
+    order: 5;
     height: 44px;
     flex-direction: row;
     gap: 5px;
@@ -2956,7 +3061,7 @@ button {
   }
 
   .chant-thumb-bar {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
 
   .chant-thumb-bar .thumb-main-btn {
@@ -2975,6 +3080,11 @@ button {
     height: 44px;
   }
 
+  .chant-thumb-bar #btn-chant-thumb-play {
+    order: 4;
+    height: 44px;
+  }
+
   .thumb-spacer {
     display: none;
   }
@@ -2984,11 +3094,11 @@ button {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 14px;
-    align-items: stretch;
+    align-items: center;
     margin-bottom: 14px;
   }
 
-  .schedule-top-grid .book-switcher,
+  .schedule-top-grid .book-selector-bar,
   .schedule-top-grid .summary-banner {
     margin-bottom: 0;
   }

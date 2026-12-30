@@ -10,7 +10,17 @@
   const DataXXBJ = window.ReciteDataXXBJ;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.7';
+  const APP_VERSION = 'v2.8';
+
+  const BOOK_LIST = [
+    { id: 'gl', title: '《廣論》聽聞軌理', range: '12/22 ～ 05/31' },
+    { id: 'rxl', title: '《入菩薩行論》一～三品', range: '12/23 ～ 06/30' },
+    { id: 'xxbj', title: '《修心八偈》新譯版', range: '08/31 ～ 01/31' }
+  ];
+
+  const ICON_PLAY_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
+  const ICON_PAUSE_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+  const ICON_LOADING_SVG = '<svg class="play-icon-svg spin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="32 18"/></svg>';
 
   // 音檔上傳與 TTS 生成狀態
   let audioUploadTargetId = null;
@@ -478,28 +488,88 @@
     document.body.style.overflow = '';
   }
 
-  // ==================== Book Switcher Badges ====================
+  // ==================== Book Selector Bar (Scalable Dropdown) ====================
   function updateBookSwitcherUI() {
-    document.querySelectorAll('.book-switcher .book-pill').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.book === currentBook);
-    });
+    const todaySelect = $('today-book-select');
+    const schedSelect = $('sched-book-select');
+    let doneCount = 0;
 
-    // 今日分頁書目小標
-    ['gl', 'rxl', 'xxbj'].forEach((bk) => {
-      const tid = todayScheduleByBook[bk];
-      const sched = tid ? Store.getScheduleById(tid) : null;
-      const el = $(`pill-meta-${bk}`);
-      if (!el || !sched) return;
-      const p = Store.getProgress(sched.id);
-      const tgt = Store.getTargetReps(sched);
-      el.textContent = p.is_done
-        ? `✓ 已過關（${p.total_reps} 遍）`
-        : `${sched.date_label}・${p.total_reps}/${tgt} 遍`;
-    });
+    if (todaySelect) {
+      todaySelect.innerHTML = BOOK_LIST.map((bk) => {
+        const tid = todayScheduleByBook[bk.id];
+        const sched = tid ? Store.getScheduleById(tid) : null;
+        let suffix = '';
+        if (sched) {
+          const p = Store.getProgress(sched.id);
+          const tgt = Store.getTargetReps(sched);
+          if (p.is_done) {
+            doneCount += 1;
+            suffix = `（✓ 已過關 ${p.total_reps} 遍）`;
+          } else {
+            suffix = `（${sched.date_label}・${p.total_reps}/${tgt} 遍）`;
+          }
+        }
+        return `<option value="${Mask.escapeHtml(bk.id)}">${Mask.escapeHtml(bk.title + suffix)}</option>`;
+      }).join('');
+      todaySelect.value = currentBook;
+    }
+
+    const doneChip = $('today-books-done-chip');
+    const cycleBtn = $('btn-today-next-book');
+    if (doneChip) {
+      doneChip.textContent = `${doneCount}/${BOOK_LIST.length}`;
+    }
+    if (cycleBtn) {
+      cycleBtn.classList.toggle('all-done', doneCount === BOOK_LIST.length);
+    }
+
+    if (schedSelect) {
+      schedSelect.innerHTML = BOOK_LIST.map(
+        (bk) => `<option value="${Mask.escapeHtml(bk.id)}">${Mask.escapeHtml(bk.title)}（${Mask.escapeHtml(bk.range)}）</option>`
+      ).join('');
+      schedSelect.value = currentBook;
+    }
+
+    const curBookMeta = BOOK_LIST.find((b) => b.id === currentBook) || BOOK_LIST[0];
+    const rangeChip = $('sched-book-range-chip');
+    if (rangeChip && curBookMeta) {
+      rangeChip.textContent = curBookMeta.range;
+    }
+  }
+
+  function updateThumbPlayButton(btnId, scheduleId) {
+    const btn = $(btnId);
+    if (!btn) return;
+    const prog = scheduleId ? Store.getProgress(scheduleId) : { audio_file_id: '' };
+    const hasAudio = Boolean(prog.audio_file_id);
+    const aState = AudioCtrl ? AudioCtrl.getState() : { status: 'idle' };
+    const isThis = hasAudio && aState.scheduleId === scheduleId && aState.fileId === prog.audio_file_id;
+    const isPlaying = isThis && aState.status === 'playing';
+    const isLoading = isThis && aState.status === 'loading';
+
+    btn.disabled = !hasAudio;
+    btn.classList.toggle('is-disabled', !hasAudio);
+    btn.classList.toggle('is-playing', isPlaying);
+    btn.classList.toggle('is-loading', isLoading);
+    btn.innerHTML = isLoading ? ICON_LOADING_SVG : isPlaying ? ICON_PAUSE_SVG : ICON_PLAY_SVG;
+    btn.setAttribute(
+      'aria-label',
+      !hasAudio ? '本段尚無音檔' : isPlaying ? '暫停音檔' : '播放音檔一次'
+    );
+    btn.title = !hasAudio
+      ? '本段尚無音檔'
+      : isPlaying
+      ? '暫停播放'
+      : '播放音檔一次（播完自動 +1 遍）';
+  }
+
+  function refreshAllThumbPlayButtons() {
+    updateThumbPlayButton('btn-thumb-play', getCurrentScheduleId());
+    updateThumbPlayButton('btn-chant-thumb-play', currentChantId);
   }
 
   function switchBook(bookId) {
-    if (bookId !== 'gl' && bookId !== 'rxl' && bookId !== 'xxbj') return;
+    if (!BOOK_LIST.some((b) => b.id === bookId)) return;
     currentBook = bookId;
     currentScope = 'day';
     randomDrillRanges = null;
@@ -658,8 +728,9 @@
     doneBtn.classList.toggle('is-done', prog.is_done);
     $('done-btn-icon').textContent = prog.is_done ? '✓' : '○';
 
-    // 音檔上傳與播放卡
+    // 音檔上傳與播放卡 ＋ 底部快速播放鈕
     renderAudioCard('today-audio-card', sched.id);
+    updateThumbPlayButton('btn-thumb-play', sched.id);
   }
 
   // ==================== 共用音檔上傳與 1/5/10 次循環播放卡 ====================
@@ -878,6 +949,7 @@
   function refreshVisibleAudioCards() {
     if (currentTab === 'tab-today') renderAudioCard('today-audio-card', getCurrentScheduleId());
     if (currentTab === 'tab-chant') renderAudioCard('chant-audio-card', currentChantId);
+    refreshAllThumbPlayButtons();
   }
 
   // ==================== Render TAB 2: 進度表 ====================
@@ -1307,6 +1379,7 @@
     $('chant-note-saved-tip').textContent = '';
 
     renderAudioCard('chant-audio-card', current.id);
+    updateThumbPlayButton('btn-chant-thumb-play', current.id);
   }
 
   // ==================== Render TAB 5: 會考書目 ====================
@@ -1481,15 +1554,30 @@
     $('btn-close-menu').addEventListener('click', closeMobileMenu);
     $('nav-backdrop').addEventListener('click', closeMobileMenu);
 
-    // Dual-Book Switcher (both Tab 1 & Tab 2)
-    document.querySelectorAll('.book-switcher').forEach((switcher) => {
-      switcher.addEventListener('click', (e) => {
-        const pill = e.target.closest('.book-pill');
-        if (!pill || !pill.dataset.book) return;
+    // Scalable Book Selector Dropdowns & Quick-Cycle Button
+    const todayBookSelect = $('today-book-select');
+    if (todayBookSelect) {
+      todayBookSelect.addEventListener('change', (e) => {
         triggerHaptic(10);
-        switchBook(pill.dataset.book);
+        switchBook(e.target.value);
       });
-    });
+    }
+    const schedBookSelect = $('sched-book-select');
+    if (schedBookSelect) {
+      schedBookSelect.addEventListener('change', (e) => {
+        triggerHaptic(10);
+        switchBook(e.target.value);
+      });
+    }
+    const btnTodayNextBook = $('btn-today-next-book');
+    if (btnTodayNextBook) {
+      btnTodayNextBook.addEventListener('click', () => {
+        triggerHaptic(10);
+        const curIdx = BOOK_LIST.findIndex((b) => b.id === currentBook);
+        const nextIdx = (curIdx + 1) % BOOK_LIST.length;
+        switchBook(BOOK_LIST[nextIdx].id);
+      });
+    }
 
     // Prev / Next day / Back to today
     $('btn-prev-day').addEventListener('click', () => {
@@ -1625,6 +1713,31 @@
     $('btn-rep-plus').addEventListener('click', (e) => handleRep(1, e.currentTarget));
     $('btn-rep-plus5').addEventListener('click', (e) => handleRep(5, e.currentTarget));
     $('btn-rep-minus').addEventListener('click', (e) => handleRep(-1, e.currentTarget));
+
+    const handleThumbPlayClick = async (scheduleId) => {
+      if (!AudioCtrl || !scheduleId) return;
+      const prog = Store.getProgress(scheduleId);
+      if (!prog.audio_file_id) return;
+      const aState = AudioCtrl.getState();
+      const isThis = aState.scheduleId === scheduleId && aState.fileId === prog.audio_file_id;
+      triggerHaptic(12);
+      if (isThis && (aState.status === 'playing' || aState.status === 'paused')) {
+        AudioCtrl.togglePause();
+        return;
+      }
+      delete audioErrorBySchedule[scheduleId];
+      try {
+        await AudioCtrl.playTimes(scheduleId, prog.audio_file_id, 1, { autoCount: true });
+      } catch (err) {
+        const fullErr = err.message || '播放音檔失敗';
+        audioErrorBySchedule[scheduleId] = fullErr;
+        refreshVisibleAudioCards();
+        showToast(fullErr, { isError: true });
+      }
+    };
+
+    $('btn-thumb-play').addEventListener('click', () => handleThumbPlayClick(getCurrentScheduleId()));
+    $('btn-chant-thumb-play').addEventListener('click', () => handleThumbPlayClick(currentChantId));
 
     $('btn-toggle-done').addEventListener('click', () => {
       const updated = Store.toggleDone(getCurrentScheduleId());
@@ -2286,7 +2399,23 @@
             updateAudioProgressInPlace(aState);
           }
         },
-        onDone: ({ targetRounds, isSpeech }) => {
+        onDone: ({ scheduleId, targetRounds, isSpeech, autoCount }) => {
+          if (autoCount && scheduleId && !isSpeech) {
+            const sched = Store.getScheduleById(scheduleId);
+            const isChant = Boolean(sched && sched.bookId === 'chant');
+            const modeLabel = Mask.getModeLabel(isChant ? currentChantMask : currentMask);
+            const res = Store.recordRep(scheduleId, 1, modeLabel);
+            if (res) {
+              triggerHaptic(16);
+              const anchorBtn = isChant ? $('btn-chant-thumb-play') : $('btn-thumb-play');
+              if (anchorBtn && !anchorBtn.closest('.hidden')) {
+                spawnFloatPlus('+1', anchorBtn);
+              }
+              rerenderCurrentTab();
+              showToast('音檔播畢，已自動 +1 遍 ✓');
+              return;
+            }
+          }
           showToast(isSpeech ? `內建語音已朗讀完畢（共 ${targetRounds} 次）✓` : `音檔已播放完畢（共 ${targetRounds} 次）✓`);
         },
         onRecord: () => {

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=2.7" />
+  <link rel="stylesheet" href="./css/style.css?v=2.8" />
 </head>
 <body>
   <div class="app-shell">
@@ -90,18 +90,15 @@
         <section class="tab-panel active" id="tab-today" aria-label="今日背誦">
           <div class="today-layout">
             <div class="today-header-group">
-              <div class="book-switcher" id="today-book-switcher" role="tablist" aria-label="切換背誦書目">
-                <button class="book-pill active" data-book="gl" type="button" role="tab">
-                  <span class="book-pill-title">《廣論》聽聞軌理</span>
-                  <span class="book-pill-meta" id="pill-meta-gl">今日 0 遍</span>
-                </button>
-                <button class="book-pill" data-book="rxl" type="button" role="tab">
-                  <span class="book-pill-title">《入菩薩行論》一～三品</span>
-                  <span class="book-pill-meta" id="pill-meta-rxl">今日 0 遍</span>
-                </button>
-                <button class="book-pill" data-book="xxbj" type="button" role="tab">
-                  <span class="book-pill-title">《修心八偈》新譯版</span>
-                  <span class="book-pill-meta" id="pill-meta-xxbj">今日 0 遍</span>
+              <div class="book-selector-bar" id="today-book-switcher">
+                <div class="book-select-wrap">
+                  <span class="book-select-icon" aria-hidden="true">📚</span>
+                  <select class="book-select" id="today-book-select" aria-label="切換背誦書目"></select>
+                  <span class="book-select-chevron" aria-hidden="true">▾</span>
+                </div>
+                <button class="book-cycle-btn" id="btn-today-next-book" type="button" title="快速切換下一部書目">
+                  <span id="today-books-done-chip">0/3</span>
+                  <span aria-hidden="true">⇄</span>
                 </button>
               </div>
 
@@ -184,6 +181,9 @@
                   <span class="thumb-main-meta" id="thumb-mode-meta">看書讀・目前 0 遍</span>
                 </button>
                 <button class="thumb-sub-btn accent-tint" id="btn-rep-plus5" type="button" aria-label="一次加五遍" title="批次 +5">+5</button>
+                <button class="thumb-play-btn is-disabled" id="btn-thumb-play" type="button" aria-label="播放音檔一次" title="播放音檔一次（播完自動 +1 遍）" disabled>
+                  <svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+                </button>
                 <button class="thumb-done-btn" id="btn-toggle-done" type="button" aria-label="標記熟背過關" title="標記熟背過關">
                   <span id="done-btn-icon">○</span>
                   <span class="thumb-done-lbl">熟背</span>
@@ -281,6 +281,9 @@
                   <span class="thumb-main-meta" id="chant-mode-meta">看書讀・累計 0 遍</span>
                 </button>
                 <button class="thumb-sub-btn accent-tint" id="btn-chant-plus5" type="button" aria-label="一次加五遍" title="批次 +5">+5</button>
+                <button class="thumb-play-btn is-disabled" id="btn-chant-thumb-play" type="button" aria-label="播放音檔一次" title="播放音檔一次（播完自動 +1 遍）" disabled>
+                  <svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+                </button>
               </div>
 
               <div class="note-card">
@@ -304,19 +307,13 @@
         <!-- ==================== TAB 3: 進度表 ==================== -->
         <section class="tab-panel" id="tab-schedule" aria-label="進度總覽">
           <div class="schedule-top-grid">
-            <div class="book-switcher" id="sched-book-switcher" role="tablist" aria-label="切換進度表書目">
-              <button class="book-pill active" data-book="gl" type="button" role="tab">
-                <span class="book-pill-title">《廣論》聽聞軌理</span>
-                <span class="book-pill-meta" id="sched-pill-meta-gl">12/22 ～ 05/31</span>
-              </button>
-              <button class="book-pill" data-book="rxl" type="button" role="tab">
-                <span class="book-pill-title">《入菩薩行論》一～三品</span>
-                <span class="book-pill-meta" id="sched-pill-meta-rxl">12/23 ～ 06/30</span>
-              </button>
-              <button class="book-pill" data-book="xxbj" type="button" role="tab">
-                <span class="book-pill-title">《修心八偈》新譯版</span>
-                <span class="book-pill-meta" id="sched-pill-meta-xxbj">08/31 ～ 01/31</span>
-              </button>
+            <div class="book-selector-bar" id="sched-book-switcher">
+              <div class="book-select-wrap">
+                <span class="book-select-icon" aria-hidden="true">📚</span>
+                <select class="book-select" id="sched-book-select" aria-label="切換進度表書目"></select>
+                <span class="book-select-chevron" aria-hidden="true">▾</span>
+              </div>
+              <span class="book-range-chip" id="sched-book-range-chip">12/22 ～ 05/31</span>
             </div>
 
             <div class="summary-banner">
@@ -739,7 +736,7 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">系統資訊</h2>
-                  <span class="badge badge-accent" id="setting-version-badge">v2.7</span>
+                  <span class="badge badge-accent" id="setting-version-badge">v2.8</span>
                 </div>
                 <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
                 <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
@@ -795,13 +792,13 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=2.7"></script>
-  <script src="./js/data_rxl.js?v=2.7"></script>
-  <script src="./js/data_xxbj.js?v=2.7"></script>
-  <script src="./js/data_chants.js?v=2.7"></script>
-  <script src="./js/mask.js?v=2.7"></script>
-  <script src="./js/store.js?v=2.7"></script>
-  <script src="./js/audio.js?v=2.7"></script>
-  <script src="./js/app.js?v=2.7"></script>
+  <script src="./js/data.js?v=2.8"></script>
+  <script src="./js/data_rxl.js?v=2.8"></script>
+  <script src="./js/data_xxbj.js?v=2.8"></script>
+  <script src="./js/data_chants.js?v=2.8"></script>
+  <script src="./js/mask.js?v=2.8"></script>
+  <script src="./js/store.js?v=2.8"></script>
+  <script src="./js/audio.js?v=2.8"></script>
+  <script src="./js/app.js?v=2.8"></script>
 </body>
 </html>
