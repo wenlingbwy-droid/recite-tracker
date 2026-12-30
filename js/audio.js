@@ -125,12 +125,12 @@ window.ReciteAudio = (() => {
     const Store = window.ReciteStore;
     const settings = Store.getSettings();
     const gasUrl = (settings.gasUrl || '').trim();
-    const apiKey = (settings.geminiApiKey || '').trim();
+    const secretStatus = Store.getCloudSecretsStatus ? Store.getCloudSecretsStatus() : {};
     if (!gasUrl) {
       throw new Error('尚未設定 Google Sheets 雲端同步網址，請先至「系統設定」完成設定');
     }
-    if (!apiKey) {
-      throw new Error('請先至「系統設定 → Gemini AI 語音（TTS）」填入免費的 Gemini API Key');
+    if (!secretStatus.hasGeminiApiKey) {
+      throw new Error('請先至「系統設定 → AI 語音產生音檔」儲存 Gemini API Key');
     }
 
     const sched = Store.getScheduleById(scheduleId);
@@ -152,16 +152,16 @@ window.ReciteAudio = (() => {
         }
       : null;
 
+    // 安全強化：Gemini API Key 與音檔資料夾皆由 GAS 後端 ScriptProperties 讀取，前端不傳送機密
     const res = await fetch(gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'generate_tts',
+        token: (settings.apiToken || '').trim(),
         schedule_id: scheduleId,
-        api_key: apiKey,
         voice: settings.ttsVoice || 'Kore',
         model: settings.ttsModel || 'gemini-2.5-flash-preview-tts',
-        folder_id: settings.audioDriveFolder || '',
         label: labelHint || (sched ? `${sched.section}_${sched.date_label || ''}` : scheduleId),
         text: cleanText,
         schedule_row: scheduleRow
@@ -170,7 +170,7 @@ window.ReciteAudio = (() => {
     if (!res.ok) throw new Error(`TTS 產生失敗（HTTP ${res.status}）`);
     const data = await res.json();
     if (!data || !data.ok || !data.file_id) {
-      throw new Error((data && data.error) || 'Gemini TTS 產生失敗，請確認 GAS 已更新至 v2.2 並開啟外部連線權限');
+      throw new Error((data && data.error) || 'Gemini TTS 產生失敗，請確認 GAS 已更新至 v2.5 並開啟外部連線權限');
     }
 
     // 直接快取 GAS 回傳的音檔內容，產生完即可立刻播放零等待
@@ -503,13 +503,22 @@ window.ReciteAudio = (() => {
     if (cached) return cached;
 
     const Store = window.ReciteStore;
-    const gasUrl = (Store.getSettings().gasUrl || '').trim();
+    const settings = Store.getSettings();
+    const gasUrl = (settings.gasUrl || '').trim();
     if (!gasUrl) {
       throw new Error('請先至「系統設定」填入 Google Sheets 雲端同步網址');
     }
 
-    const sep = gasUrl.includes('?') ? '&' : '?';
-    const res = await fetch(`${gasUrl}${sep}action=get_audio&file_id=${encodeURIComponent(fileId)}`);
+    // 安全強化：改用 POST 傳遞 token 與 file_id，不將 token 暴露於網址中
+    const res = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'get_audio',
+        token: (settings.apiToken || '').trim(),
+        file_id: fileId
+      })
+    });
     if (!res.ok) throw new Error(`下載音檔失敗（HTTP ${res.status}）`);
     const data = await res.json();
     if (!data || !data.ok || !data.base64) {
@@ -558,8 +567,8 @@ window.ReciteAudio = (() => {
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'upload_audio',
+        token: (settings.apiToken || '').trim(),
         schedule_id: scheduleId,
-        folder_id: settings.audioDriveFolder || '',
         filename: file.name || `${scheduleId}.m4a`,
         mime_type: file.type || 'audio/mpeg',
         base64,

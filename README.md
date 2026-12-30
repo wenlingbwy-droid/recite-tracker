@@ -40,7 +40,7 @@
    - **Gemini API Key**：貼上剛才複製的 `AIzaSy...` 金鑰。
    - **朗讀聲線**：預設為 **`Kore`（沉穩溫潤女聲）**，也可依喜好切換 `Aoede`、`Charon`、`Fenrir` 等聲線。
    - **TTS 模型**：建議維持預設 **`Gemini 2.5 Flash TTS`**（若未來模型更新也可從下拉選單切換）。
-3. 點擊 **「儲存 TTS 設定」**（看到右上角標籤變為 `已設定 Key ✓` 即完成；若已連結 Google Sheets 同步，金鑰與聲線會自動同步至您私人的試算表 `Settings` 工作表，另一台裝置開啟時免重填）。
+3. 點擊 **「儲存 TTS 設定」**（看到右上角標籤變為 `已設定 ✓` 即完成；金鑰僅安全存於 GAS 伺服器端 `ScriptProperties`，不寫入試算表也絕不回傳明文至前端，跨裝置僅顯示是否已設定）。
 
 ### 三、確認 GAS 已開啟外部連線權限
 - 使用「✨ TTS 產檔」時，是由您自己部署的 Google Apps Script 代為呼叫 Gemini API 並直接寫入 Google Drive。
@@ -52,9 +52,10 @@
     "https://www.googleapis.com/auth/script.external_request"
   ]
   ```
-- **安全與費用提醒**：
-  - 請勿把您的 Gemini API Key 貼在公開網頁或寫進 GitHub 程式碼中；透過「系統設定」儲存只會存在您的瀏覽器與私人 Google 試算表。
-  - 音檔產生一次後就會存進您的 Google Drive 並快取於本機，之後重複按「播放 1／5／10 次」都是播放已存好的音檔，**不會重複消耗 Gemini API 額度**。
+- **安全與費用提醒（v2.5 資安強化）**：
+  - 請勿把您的 Gemini API Key 或 GAS 網址貼在公開網頁或寫進 GitHub 程式碼中；透過「系統設定」儲存的金鑰、音檔資料夾 ID 與善行 GAS ID 皆只存在 GAS 伺服器端 `ScriptProperties`，不會寫入試算表也不會回傳明文到前端。
+  - 建議於「系統設定 → Google Sheets 雲端同步」設定一組 **存取通行碼（`API_TOKEN`）**，防止 GAS 網址意外外流時遭他人讀寫資料。
+  - 所有上傳與生成的音檔皆維持 100% Google Drive 私人權限，不建立公開連結；音檔產生一次後即快取於本機，重複播放 **不會重複消耗 Gemini API 額度**。
 
 ---
 

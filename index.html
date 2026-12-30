@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=2.4" />
+  <link rel="stylesheet" href="./css/style.css?v=2.5" />
 </head>
 <body>
   <div class="app-shell">
@@ -611,14 +611,28 @@
                   <h2 class="card-title">Google Sheets 雲端同步</h2>
                   <span class="badge badge-subtle" id="gas-status-badge">未連結</span>
                 </div>
-                <p class="helper-text">設定後，<strong>每次開啟網站或切回分頁都會自動從雲端同步最新進度</strong>到目前裝置；打卡時採樂觀更新＋2 秒防抖寫回雲端。</p>
+                <p class="helper-text">設定後，<strong>每次開啟網站或切回分頁都會自動從雲端同步最新進度</strong>到目前裝置；打卡時採樂觀更新＋2 秒防抖寫回雲端。機密設定皆僅存放於 GAS 伺服器端，絕不回傳明文至前端。</p>
                 <div class="gas-input-group">
-                  <input type="url" id="setting-gas-url" class="text-input" placeholder="https://script.google.com/macros/s/.../exec" />
+                  <input type="url" id="setting-gas-url" class="text-input" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
                 </div>
-                <div class="btn-row">
+                <div class="btn-row" style="margin-bottom:12px;">
                   <button class="btn btn-primary btn-sm" id="btn-gas-save-sync" type="button">儲存並立即同步</button>
                   <button class="btn btn-outline btn-sm" id="btn-gas-pull" type="button">從雲端還原</button>
-                  <button class="btn btn-outline btn-sm" id="btn-copy-sync-link" type="button" title="在其他手機或電腦開啟此連結即可自動帶入雲端網址並同步">複製跨裝置連結</button>
+                </div>
+
+                <div class="setting-row" style="padding-top:12px;border-top:1px solid var(--border);margin-bottom:8px;">
+                  <div>
+                    <div class="setting-label">存取通行碼（選填，建議設定）</div>
+                    <div class="setting-sub">設定後，即使 GAS 網址外流也必須輸入此通行碼才能讀寫雲端資料</div>
+                  </div>
+                  <span class="badge badge-subtle" id="api-token-badge">未設定</span>
+                </div>
+                <div class="gas-input-group">
+                  <input type="password" id="setting-api-token" class="text-input" placeholder="輸入自訂存取通行碼（新裝置請輸入既有通行碼後按「從雲端還原」）" autocomplete="off" />
+                </div>
+                <div class="btn-row">
+                  <button class="btn btn-outline btn-sm" id="btn-save-api-token" type="button">設定／變更雲端通行碼</button>
+                  <button class="btn btn-outline btn-sm" id="btn-clear-api-token" type="button">關閉通行碼</button>
                 </div>
               </div>
 
@@ -626,11 +640,11 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">連動「善行日誌」自動打卡</h2>
-                  <span class="badge badge-subtle" id="good-deeds-status-badge">未連動</span>
+                  <span class="badge badge-subtle" id="good-deeds-status-badge">未設定</span>
                 </div>
-                <p class="helper-text">填入善行日誌的 <strong>GAS 部署 ID</strong> 或 <code>/exec</code> 網址後，每次背書皆會帶入對應日期自動幫「背書」打勾；離線多天也會保留日期佇列，連網後自動補送。</p>
+                <p class="helper-text">填入善行日誌的 <strong>GAS 部署 ID</strong> 或 <code>/exec</code> 網址後，將安全存於主 GAS 伺服器端（前端僅顯示是否已設定，不回傳明文）；每次背書會由後端代轉帶入對應日期自動打勾。</p>
                 <div class="gas-input-group">
-                  <input type="text" id="setting-good-deeds-gas" class="text-input" placeholder="善行 GAS 部署 ID 或 https://script.google.com/macros/s/.../exec" autocomplete="off" />
+                  <input type="password" id="setting-good-deeds-gas" class="text-input" placeholder="善行 GAS 部署 ID 或 https://script.google.com/macros/s/.../exec" autocomplete="off" />
                 </div>
                 <div class="form-row-2" style="margin-top:8px;">
                   <input type="text" id="setting-good-deeds-name" class="text-input" placeholder="對應善行名稱（預設：背書）" value="背書" maxlength="30" aria-label="對應善行名稱" />
@@ -638,6 +652,7 @@
                 </div>
                 <div class="btn-row" style="margin-top:10px;">
                   <button class="btn btn-primary btn-sm" id="btn-save-good-deeds" type="button">儲存連動設定</button>
+                  <button class="btn btn-outline btn-sm" id="btn-clear-good-deeds" type="button">清除連動</button>
                   <button class="btn btn-outline btn-sm" id="btn-test-good-deeds" type="button">指定日期打勾</button>
                   <button class="btn btn-outline btn-sm" id="btn-sync-recent-good-deeds" type="button">補同步近期背書日</button>
                 </div>
@@ -649,12 +664,13 @@
                   <h2 class="card-title">音檔雲端路徑（Google Drive）</h2>
                   <span class="badge badge-subtle" id="audio-folder-badge">預設資料夾</span>
                 </div>
-                <p class="helper-text">可貼上 Google 雲端硬碟資料夾網址或資料夾 ID，在各進度上傳的音檔會自動存到此資料夾並同步至雲端（留空則自動在雲端硬碟建立「背誦會考音檔」資料夾）。</p>
+                <p class="helper-text">可貼上 Google 雲端硬碟資料夾網址或資料夾 ID，儲存後僅存放於 GAS 伺服器端（不回傳明文至前端）；留空或重設將自動存於「背誦會考音檔」私人資料夾。</p>
                 <div class="gas-input-group">
-                  <input type="text" id="setting-audio-folder" class="text-input" placeholder="https://drive.google.com/drive/folders/... 或資料夾 ID" />
+                  <input type="text" id="setting-audio-folder" class="text-input" placeholder="https://drive.google.com/drive/folders/... 或資料夾 ID" autocomplete="off" />
                 </div>
                 <div class="btn-row">
                   <button class="btn btn-primary btn-sm" id="btn-save-audio-folder" type="button">儲存雲端路徑</button>
+                  <button class="btn btn-outline btn-sm" id="btn-clear-audio-folder" type="button">改回預設資料夾</button>
                 </div>
               </div>
 
@@ -662,9 +678,9 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">AI 語音產生音檔（Gemini TTS）</h2>
-                  <span class="badge badge-subtle" id="tts-status-badge">未設定 Key</span>
+                  <span class="badge badge-subtle" id="tts-status-badge">未設定</span>
                 </div>
-                <p class="helper-text">填入 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">Google AI Studio</a> 免費申請的 <strong>Gemini API Key</strong> 後，即可在各進度一鍵產生自然國語佛經朗讀音檔（含佛學讀音校正）並自動存至 Google Drive。未填 Key 仍可使用免費瀏覽器即時朗讀。</p>
+                <p class="helper-text">填入 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">Google AI Studio</a> 免費申請的 <strong>Gemini API Key</strong> 後，金鑰僅存於 GAS 伺服器端，絕不寫入試算表或回傳至前端。未設定 Key 仍可使用免費瀏覽器即時朗讀。</p>
                 <div class="gas-input-group">
                   <input type="password" id="setting-gemini-key" class="text-input" placeholder="AIzaSy...（Gemini API Key）" autocomplete="off" />
                 </div>
@@ -691,7 +707,7 @@
                 </div>
                 <div class="btn-row">
                   <button class="btn btn-primary btn-sm" id="btn-save-tts-settings" type="button">儲存 TTS 設定</button>
-                  <button class="btn btn-outline btn-sm" id="btn-toggle-gemini-key" type="button">顯示金鑰</button>
+                  <button class="btn btn-outline btn-sm" id="btn-clear-gemini-key" type="button">清除雲端金鑰</button>
                 </div>
               </div>
 
@@ -713,7 +729,7 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">系統資訊</h2>
-                  <span class="badge badge-accent" id="setting-version-badge">v2.4</span>
+                  <span class="badge badge-accent" id="setting-version-badge">v2.5</span>
                 </div>
                 <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
                 <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
@@ -769,12 +785,12 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=2.4"></script>
-  <script src="./js/data_rxl.js?v=2.4"></script>
-  <script src="./js/data_chants.js?v=2.4"></script>
-  <script src="./js/mask.js?v=2.4"></script>
-  <script src="./js/store.js?v=2.4"></script>
-  <script src="./js/audio.js?v=2.4"></script>
-  <script src="./js/app.js?v=2.4"></script>
+  <script src="./js/data.js?v=2.5"></script>
+  <script src="./js/data_rxl.js?v=2.5"></script>
+  <script src="./js/data_chants.js?v=2.5"></script>
+  <script src="./js/mask.js?v=2.5"></script>
+  <script src="./js/store.js?v=2.5"></script>
+  <script src="./js/audio.js?v=2.5"></script>
+  <script src="./js/app.js?v=2.5"></script>
 </body>
 </html>

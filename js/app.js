@@ -9,7 +9,7 @@
   const DataRXL = window.ReciteDataRXL;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.4';
+  const APP_VERSION = 'v2.5';
 
   // 音檔上傳與 TTS 生成狀態
   let audioUploadTargetId = null;
@@ -650,6 +650,7 @@
     }
 
     // 錄音完成試聽與上傳雲端確認狀態
+    const safeSid = Mask.escapeHtml(scheduleId);
     if (rState.scheduleId === scheduleId && rState.status === 'preview') {
       el.innerHTML = `
         <div class="audio-preview-box">
@@ -659,8 +660,8 @@
           </div>
           <div class="audio-preview-actions">
             <button class="btn btn-secondary btn-sm" data-audio-rec-preview type="button">${rState.previewPlaying ? '⏸ 暫停試聽' : '▶ 試聽'}</button>
-            <button class="btn btn-primary btn-sm" data-audio-rec-upload="${scheduleId}" type="button">⬆ 上傳至雲端</button>
-            <button class="btn btn-outline btn-sm" data-audio-rec-start="${scheduleId}" type="button">🔄 重錄</button>
+            <button class="btn btn-primary btn-sm" data-audio-rec-upload="${safeSid}" type="button">⬆ 上傳至雲端</button>
+            <button class="btn btn-outline btn-sm" data-audio-rec-start="${safeSid}" type="button">🔄 重錄</button>
             <button class="btn btn-outline btn-sm" data-audio-rec-discard type="button">捨棄</button>
           </div>
         </div>
@@ -674,9 +675,9 @@
         <div class="speech-mini-group">
           ${isSpeakingThis
             ? '<button class="speech-mini-btn active" data-speech-stop type="button">⏹ 停止</button>'
-            : `<button class="speech-mini-btn" data-speech-play="${scheduleId}" data-times="1" type="button">1 次</button>
-               <button class="speech-mini-btn" data-speech-play="${scheduleId}" data-times="5" type="button">5 次</button>
-               <button class="speech-mini-btn" data-speech-play="${scheduleId}" data-times="10" type="button">10 次</button>`}
+            : `<button class="speech-mini-btn" data-speech-play="${safeSid}" data-times="1" type="button">1 次</button>
+               <button class="speech-mini-btn" data-speech-play="${safeSid}" data-times="5" type="button">5 次</button>
+               <button class="speech-mini-btn" data-speech-play="${safeSid}" data-times="10" type="button">10 次</button>`}
         </div>
       </div>
     `;
@@ -686,9 +687,9 @@
         <div class="audio-empty-row">
           <span class="audio-empty-lbl">🎧 本段尚無雲端音檔</span>
           <div class="audio-empty-actions">
-            <button class="btn btn-primary btn-sm" data-audio-tts-gen="${scheduleId}" type="button">✨ TTS 產檔</button>
-            <button class="btn btn-outline btn-sm" data-audio-rec-start="${scheduleId}" type="button">🎙 錄音</button>
-            <button class="btn btn-outline btn-sm" data-audio-upload="${scheduleId}" type="button">⬆ 上傳</button>
+            <button class="btn btn-primary btn-sm" data-audio-tts-gen="${safeSid}" type="button">✨ TTS 產檔</button>
+            <button class="btn btn-outline btn-sm" data-audio-rec-start="${safeSid}" type="button">🎙 錄音</button>
+            <button class="btn btn-outline btn-sm" data-audio-upload="${safeSid}" type="button">⬆ 上傳</button>
           </div>
         </div>
         ${speechFallbackHtml}
@@ -723,10 +724,10 @@
         </div>
         <div class="audio-header-actions">
           <button class="mini-btn" data-audio-speed type="button" title="切換播放速度">${aState.speed}x</button>
-          <button class="mini-btn" data-audio-tts-gen="${scheduleId}" type="button" title="用 Gemini TTS 重新產生音檔">✨</button>
-          <button class="mini-btn" data-audio-rec-start="${scheduleId}" type="button" title="重新錄音">🎙</button>
-          <button class="mini-btn" data-audio-upload="${scheduleId}" type="button" title="更換音檔">⬆</button>
-          <button class="mini-btn" data-audio-remove="${scheduleId}" type="button" title="移除音檔連結">✕</button>
+          <button class="mini-btn" data-audio-tts-gen="${safeSid}" type="button" title="用 Gemini TTS 重新產生音檔">✨</button>
+          <button class="mini-btn" data-audio-rec-start="${safeSid}" type="button" title="重新錄音">🎙</button>
+          <button class="mini-btn" data-audio-upload="${safeSid}" type="button" title="更換音檔">⬆</button>
+          <button class="mini-btn" data-audio-remove="${safeSid}" type="button" title="移除音檔連結">✕</button>
         </div>
       </div>
       ${showTransport ? `
@@ -737,9 +738,9 @@
         </div>
       ` : ''}
       <div class="audio-play-btns">
-        <button class="audio-loop-btn ${showTransport && aState.targetRounds === 1 ? 'active' : ''}" data-audio-play="${scheduleId}" data-times="1" type="button">▶ 播放 1 次</button>
-        <button class="audio-loop-btn ${showTransport && aState.targetRounds === 5 ? 'active' : ''}" data-audio-play="${scheduleId}" data-times="5" type="button">▶ 播放 5 次</button>
-        <button class="audio-loop-btn ${showTransport && aState.targetRounds === 10 ? 'active' : ''}" data-audio-play="${scheduleId}" data-times="10" type="button">▶ 播放 10 次</button>
+        <button class="audio-loop-btn ${showTransport && aState.targetRounds === 1 ? 'active' : ''}" data-audio-play="${safeSid}" data-times="1" type="button">▶ 播放 1 次</button>
+        <button class="audio-loop-btn ${showTransport && aState.targetRounds === 5 ? 'active' : ''}" data-audio-play="${safeSid}" data-times="5" type="button">▶ 播放 5 次</button>
+        <button class="audio-loop-btn ${showTransport && aState.targetRounds === 10 ? 'active' : ''}" data-audio-play="${safeSid}" data-times="10" type="button">▶ 播放 10 次</button>
       </div>
       ${showTransport ? `
         <div class="audio-transport-row">
@@ -805,7 +806,7 @@
     $('schedule-filters').innerHTML = filters
       .map(
         (f) =>
-          `<button class="filter-pill ${curFilter === f.key ? 'active' : ''}" data-filter="${f.key}" type="button">${f.label}</button>`
+          `<button class="filter-pill ${curFilter === f.key ? 'active' : ''}" data-filter="${Mask.escapeHtml(f.key)}" type="button">${Mask.escapeHtml(f.label)}</button>`
       )
       .join('');
   }
@@ -880,7 +881,7 @@
         if (isHighlight) classes.push('is-weekend');
 
         return `
-          <button class="${classes.join(' ')}" data-open-id="${s.id}" type="button">
+          <button class="${classes.join(' ')}" data-open-id="${Mask.escapeHtml(s.id)}" type="button">
             <div class="sched-top">
               <div class="sched-date-group">
                 <span class="sched-date">${Mask.escapeHtml(s.date_label)}</span>
@@ -1107,7 +1108,7 @@
             ? `今日 +${todayReps}・共 ${p.total_reps} 遍`
             : `累計 ${p.total_reps} 遍`;
         return `
-          <button class="chant-card ${active ? 'active' : ''}" data-chant-id="${c.id}" type="button" role="tab">
+          <button class="chant-card ${active ? 'active' : ''}" data-chant-id="${Mask.escapeHtml(c.id)}" type="button" role="tab">
             <div class="chant-card-top">
               <span class="chant-card-title">${Mask.escapeHtml(c.shortTitle || c.section)}</span>
               <span class="chant-card-reps ${p.total_reps > 0 ? 'has-reps' : ''}">${repBadge}</span>
@@ -1200,8 +1201,8 @@
             <div class="book-meta">${Mask.escapeHtml(book.category)} ・ ${book.chars.toLocaleString()} 字${extraMeta}</div>
           </div>
           <div class="book-actions-group">
-            ${book.linkedChantId ? `<button class="book-jump-btn" data-jump-chant="${book.linkedChantId}" type="button">去複習 ›</button>` : ''}
-            <button class="book-status-btn ${st}" data-book-id="${book.id}" type="button" ${book.linkedSection ? 'title="依進度表自動計算，亦可手動點選"' : ''}>
+            ${book.linkedChantId ? `<button class="book-jump-btn" data-jump-chant="${Mask.escapeHtml(book.linkedChantId)}" type="button">去複習 ›</button>` : ''}
+            <button class="book-status-btn ${st}" data-book-id="${Mask.escapeHtml(book.id)}" type="button" ${book.linkedSection ? 'title="依進度表自動計算，亦可手動點選"' : ''}>
               ${statusLabels[st]}
             </button>
           </div>
@@ -1236,39 +1237,75 @@
   // ==================== Render TAB 6: 系統設定 ====================
   function renderSettingsView() {
     const settings = Store.getSettings();
+    const secrets = Store.getCloudSecretsStatus();
     applyThemeAndFont();
     $('setting-target-reps').value = settings.defaultTargetReps || 10;
     $('setting-start-book').value = settings.startBook || 'last';
     $('setting-haptic').checked = Boolean(settings.haptic);
     $('setting-gas-url').value = settings.gasUrl || '';
     $('gas-status-badge').textContent = settings.gasUrl ? '已設定網址' : '未連結';
+
+    // 存取通行碼：不回填明文，只顯示伺服器與本機狀態
+    const tokenInput = $('setting-api-token');
+    const tokenBadge = $('api-token-badge');
+    const hasLocalToken = Boolean((settings.apiToken || '').trim());
+    if (tokenInput) {
+      tokenInput.placeholder = secrets.hasApiToken
+        ? (hasLocalToken ? '已啟用保護（欲變更請輸入新通行碼）' : '雲端已設通行碼，請輸入後點「從雲端還原」')
+        : '輸入自訂存取通行碼（選填，建議設定）';
+    }
+    if (tokenBadge) {
+      tokenBadge.textContent = secrets.hasApiToken
+        ? (hasLocalToken ? '已啟用保護 ✓' : '待輸入通行碼')
+        : (hasLocalToken ? '本機已填（尚未啟用）' : '未設定');
+    }
+
+    // 善行日誌：只顯示「是否已設定」狀態，絕不回填善行 GAS ID 明文
     const gdGasInput = $('setting-good-deeds-gas');
     const gdNameInput = $('setting-good-deeds-name');
     const gdDateInput = $('setting-good-deeds-date');
     const gdBadge = $('good-deeds-status-badge');
-    if (gdGasInput) gdGasInput.value = settings.goodDeedsGasId || '';
+    if (gdGasInput) {
+      gdGasInput.placeholder = secrets.hasGoodDeedsGasId
+        ? '已設定於雲端 ✓（欲更換請重新輸入）'
+        : '善行 GAS 部署 ID 或 https://script.google.com/macros/s/.../exec';
+    }
     if (gdNameInput) gdNameInput.value = settings.goodDeedsDeedName || '背書';
     if (gdDateInput && !gdDateInput.value) gdDateInput.value = Store.getLocalDateStr();
     if (gdBadge) {
-      const hasGd = Boolean((settings.goodDeedsGasId || '').trim());
+      const hasGd = Boolean(secrets.hasGoodDeedsGasId);
       const pendingCount = Array.isArray(settings.goodDeedsPendingDates) ? settings.goodDeedsPendingDates.length : 0;
       const syncedDates = Array.isArray(settings.goodDeedsSyncedDates) ? settings.goodDeedsSyncedDates : [];
       const todayKey = Store.getLocalDateStr();
       const checkedToday = hasGd && (syncedDates.includes(todayKey) || settings.goodDeedsLastCheckedDate === todayKey);
       gdBadge.textContent = !hasGd
-        ? '未連動'
+        ? '未設定'
         : pendingCount > 0
-          ? `待補送 ${pendingCount} 天`
+          ? `已設定・待補送 ${pendingCount} 天`
           : checkedToday
-            ? '今日已打勾 ✓'
-            : '已連動';
+            ? '已設定・今日已打勾 ✓'
+            : '已設定 ✓';
     }
-    $('setting-audio-folder').value = settings.audioDriveFolder || '';
-    $('audio-folder-badge').textContent = settings.audioDriveFolder ? '自訂資料夾' : '預設資料夾';
-    $('setting-gemini-key').value = settings.geminiApiKey || '';
+
+    // 音檔雲端路徑：只顯示「是否已自訂」狀態，絕不回填資料夾 ID 明文
+    const folderInput = $('setting-audio-folder');
+    if (folderInput) {
+      folderInput.placeholder = secrets.hasAudioDriveFolder
+        ? '已設定自訂資料夾 ✓（欲更換請重新輸入）'
+        : 'https://drive.google.com/drive/folders/... 或資料夾 ID';
+    }
+    $('audio-folder-badge').textContent = secrets.hasAudioDriveFolder ? '已設定自訂資料夾 ✓' : '預設資料夾';
+
+    // Gemini TTS：只顯示「是否已設定」狀態，絕不回填 API Key 明文
+    const geminiInput = $('setting-gemini-key');
+    if (geminiInput) {
+      geminiInput.placeholder = secrets.hasGeminiApiKey
+        ? '已設定於雲端 ✓（欲更換請重新輸入）'
+        : 'AIzaSy...（Gemini API Key）';
+    }
     $('setting-tts-voice').value = settings.ttsVoice || 'Kore';
     $('setting-tts-model').value = settings.ttsModel || 'gemini-2.5-flash-preview-tts';
-    $('tts-status-badge').textContent = settings.geminiApiKey ? '已設定 Key ✓' : '未設定 Key';
+    $('tts-status-badge').textContent = secrets.hasGeminiApiKey ? '已設定 ✓' : '未設定';
     const verBadge = $('setting-version-badge');
     if (verBadge) verBadge.textContent = APP_VERSION;
   }
@@ -1784,30 +1821,89 @@
       showToast(`每日目標已設為 ${val} 遍（已排入雲端同步）`);
     });
 
-    const saveAudioFolder = () => {
+    const saveAudioFolder = async () => {
       const folder = $('setting-audio-folder').value.trim();
-      Store.updateSettings({ audioDriveFolder: folder }, { syncToCloud: true });
-      renderSettingsView();
-      showToast(folder ? '已儲存音檔雲端路徑並同步 ✓' : '已改回預設資料夾「背誦會考音檔」');
+      if (!folder) {
+        showToast('請輸入 Google Drive 資料夾網址或 ID（欲恢復預設請點「改回預設資料夾」）');
+        return;
+      }
+      const btn = $('btn-save-audio-folder');
+      btn.disabled = true;
+      try {
+        const res = await Store.updateCloudSecrets({ audioDriveFolder: folder });
+        if (res.ok) {
+          $('setting-audio-folder').value = '';
+          renderSettingsView();
+          showToast('已安全儲存音檔雲端路徑至 GAS 伺服器 ✓');
+        } else {
+          showToast(`儲存失敗：${res.error}`);
+        }
+      } finally {
+        btn.disabled = false;
+      }
     };
     $('btn-save-audio-folder').addEventListener('click', saveAudioFolder);
-    $('setting-audio-folder').addEventListener('change', saveAudioFolder);
+    $('btn-clear-audio-folder').addEventListener('click', async () => {
+      const btn = $('btn-clear-audio-folder');
+      btn.disabled = true;
+      try {
+        const res = await Store.updateCloudSecrets({ audioDriveFolder: '' });
+        if (res.ok) {
+          $('setting-audio-folder').value = '';
+          renderSettingsView();
+          showToast('已改回預設私人資料夾「背誦會考音檔」✓');
+        } else {
+          showToast(`清除失敗：${res.error}`);
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
-    // Gemini TTS 設定儲存與顯示切換
-    const saveTtsSettings = () => {
+    // Gemini TTS 設定儲存與清除（API Key 僅存入 GAS ScriptProperties，不回傳前端）
+    const saveTtsSettings = async () => {
       const key = ($('setting-gemini-key').value || '').trim();
       const voice = $('setting-tts-voice').value || 'Kore';
       const model = $('setting-tts-model').value || 'gemini-2.5-flash-preview-tts';
-      Store.updateSettings({ geminiApiKey: key, ttsVoice: voice, ttsModel: model }, { syncToCloud: true });
-      renderSettingsView();
-      showToast(key ? `已儲存 Gemini TTS 設定（聲線：${voice}）✓` : '已儲存聲線設定（尚未填入 Gemini API Key）');
+      Store.updateSettings({ ttsVoice: voice, ttsModel: model }, { syncToCloud: true });
+
+      if (key) {
+        const btn = $('btn-save-tts-settings');
+        btn.disabled = true;
+        try {
+          const res = await Store.updateCloudSecrets({ geminiApiKey: key });
+          if (res.ok) {
+            $('setting-gemini-key').value = '';
+            renderSettingsView();
+            showToast(`已安全儲存 Gemini API Key 與聲線（${voice}）✓`);
+          } else {
+            showToast(`金鑰儲存失敗：${res.error}`);
+          }
+        } finally {
+          btn.disabled = false;
+        }
+      } else {
+        renderSettingsView();
+        showToast(`已更新朗讀聲線（${voice}）與模型設定 ✓`);
+      }
     };
     $('btn-save-tts-settings').addEventListener('click', saveTtsSettings);
-    $('btn-toggle-gemini-key').addEventListener('click', () => {
-      const inp = $('setting-gemini-key');
-      const showing = inp.type === 'text';
-      inp.type = showing ? 'password' : 'text';
-      $('btn-toggle-gemini-key').textContent = showing ? '顯示金鑰' : '隱藏金鑰';
+    $('btn-clear-gemini-key').addEventListener('click', async () => {
+      if (!window.confirm('確定要清除雲端儲存的 Gemini API Key 嗎？')) return;
+      const btn = $('btn-clear-gemini-key');
+      btn.disabled = true;
+      try {
+        const res = await Store.updateCloudSecrets({ geminiApiKey: '' });
+        if (res.ok) {
+          $('setting-gemini-key').value = '';
+          renderSettingsView();
+          showToast('已清除雲端 Gemini API Key');
+        } else {
+          showToast(`清除失敗：${res.error}`);
+        }
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     // 共用音檔上傳、TTS 產檔、錄音與播放事件（今日背誦 ＋ 常用隨誦）
@@ -1815,13 +1911,14 @@
       const ttsGenBtn = e.target.closest('[data-audio-tts-gen]');
       if (ttsGenBtn && AudioCtrl) {
         const settings = Store.getSettings();
+        const secrets = Store.getCloudSecretsStatus();
         if (!(settings.gasUrl || '').trim()) {
           showToast('請先至「系統設定」設定 Google Sheets 雲端同步網址');
           switchTab('tab-settings');
           return;
         }
-        if (!(settings.geminiApiKey || '').trim()) {
-          showToast('請先至「系統設定 → AI 語音產生音檔」填入免費 Gemini API Key');
+        if (!secrets.hasGeminiApiKey) {
+          showToast('請先至「系統設定 → AI 語音產生音檔」儲存 Gemini API Key');
           switchTab('tab-settings');
           return;
         }
@@ -2040,21 +2137,51 @@
       Store.updateSettings({ haptic: e.target.checked });
     });
 
-    // 連動善行日誌自動打卡設定
+    // 連動善行日誌自動打卡設定（善行 GAS ID 僅存 GAS ScriptProperties，不留前端明文）
     const btnSaveGoodDeeds = $('btn-save-good-deeds');
     if (btnSaveGoodDeeds) {
-      btnSaveGoodDeeds.addEventListener('click', () => {
+      btnSaveGoodDeeds.addEventListener('click', async () => {
         const gasId = ($('setting-good-deeds-gas').value || '').trim();
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
-        Store.updateSettings(
-          { goodDeedsGasId: gasId, goodDeedsDeedName: deedName },
-          { syncToCloud: true }
-        );
-        renderSettingsView();
+        Store.updateSettings({ goodDeedsDeedName: deedName }, { syncToCloud: true });
+
         if (!gasId) {
-          showToast('已關閉善行日誌連動');
-        } else {
-          showToast(`已儲存連動設定！之後背書將自動幫「${deedName}」打勾 ✓`);
+          renderSettingsView();
+          showToast(`已更新對應善行名稱為「${deedName}」✓`);
+          return;
+        }
+        btnSaveGoodDeeds.disabled = true;
+        try {
+          const res = await Store.updateCloudSecrets({ goodDeedsGasId: gasId });
+          if (res.ok) {
+            $('setting-good-deeds-gas').value = '';
+            renderSettingsView();
+            showToast(`已安全儲存善行連動設定！之後背書將自動幫「${deedName}」打勾 ✓`);
+          } else {
+            showToast(`儲存失敗：${res.error}`);
+          }
+        } finally {
+          btnSaveGoodDeeds.disabled = false;
+        }
+      });
+    }
+
+    const btnClearGoodDeeds = $('btn-clear-good-deeds');
+    if (btnClearGoodDeeds) {
+      btnClearGoodDeeds.addEventListener('click', async () => {
+        if (!window.confirm('確定要清除雲端儲存的善行日誌連動設定嗎？')) return;
+        btnClearGoodDeeds.disabled = true;
+        try {
+          const res = await Store.updateCloudSecrets({ goodDeedsGasId: '' });
+          if (res.ok) {
+            $('setting-good-deeds-gas').value = '';
+            renderSettingsView();
+            showToast('已清除善行日誌連動');
+          } else {
+            showToast(`清除失敗：${res.error}`);
+          }
+        } finally {
+          btnClearGoodDeeds.disabled = false;
         }
       });
     }
@@ -2065,17 +2192,23 @@
         const gasId = ($('setting-good-deeds-gas').value || '').trim();
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
         const targetDate = ($('setting-good-deeds-date')?.value || '').trim() || Store.getLocalDateStr();
-        if (!gasId) {
-          showToast('請先填入善行日誌的 GAS 部署 ID 或網址');
-          return;
-        }
-        Store.updateSettings(
-          { goodDeedsGasId: gasId, goodDeedsDeedName: deedName },
-          { syncToCloud: true }
-        );
+        Store.updateSettings({ goodDeedsDeedName: deedName }, { syncToCloud: true });
+
         btnTestGoodDeeds.disabled = true;
         btnTestGoodDeeds.textContent = '連線打卡中…';
         try {
+          if (gasId) {
+            const saveRes = await Store.updateCloudSecrets({ goodDeedsGasId: gasId });
+            if (!saveRes.ok) {
+              showToast(`儲存善行 GAS ID 失敗：${saveRes.error}`);
+              return;
+            }
+            $('setting-good-deeds-gas').value = '';
+          }
+          if (!Store.getCloudSecretsStatus().hasGoodDeedsGasId) {
+            showToast('請先填入善行日誌的 GAS 部署 ID 或網址');
+            return;
+          }
           const res = await Store.notifyGoodDeedsCheckin({ dateStr: targetDate, force: true });
           renderSettingsView();
           if (res.ok) {
@@ -2095,17 +2228,23 @@
       btnSyncRecentGoodDeeds.addEventListener('click', async () => {
         const gasId = ($('setting-good-deeds-gas').value || '').trim();
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
-        if (!gasId) {
-          showToast('請先填入善行日誌的 GAS 部署 ID 或網址');
-          return;
-        }
-        Store.updateSettings(
-          { goodDeedsGasId: gasId, goodDeedsDeedName: deedName },
-          { syncToCloud: true }
-        );
+        Store.updateSettings({ goodDeedsDeedName: deedName }, { syncToCloud: true });
+
         btnSyncRecentGoodDeeds.disabled = true;
         btnSyncRecentGoodDeeds.textContent = '補同步中…';
         try {
+          if (gasId) {
+            const saveRes = await Store.updateCloudSecrets({ goodDeedsGasId: gasId });
+            if (!saveRes.ok) {
+              showToast(`儲存善行 GAS ID 失敗：${saveRes.error}`);
+              return;
+            }
+            $('setting-good-deeds-gas').value = '';
+          }
+          if (!Store.getCloudSecretsStatus().hasGoodDeedsGasId) {
+            showToast('請先填入善行日誌的 GAS 部署 ID 或網址');
+            return;
+          }
           const res = await Store.syncRecentLogsToGoodDeeds(31);
           renderSettingsView();
           if (res.ok) {
@@ -2125,17 +2264,38 @@
       Store.flushGoodDeedsQueue();
     });
 
-    // GAS Sync controls
+    // GAS Sync controls（驗證嚴格 GAS 網址格式，支援本機帶入存取通行碼）
+    const applyTypedLocalToken = () => {
+      const typedToken = ($('setting-api-token')?.value || '').trim();
+      if (typedToken) {
+        Store.updateSettings({ apiToken: typedToken });
+        $('setting-api-token').value = '';
+      }
+    };
+
     $('btn-gas-save-sync').addEventListener('click', async () => {
       const url = $('setting-gas-url').value.trim();
-      Store.updateSettings({ gasUrl: url });
-      renderSettingsView();
       if (!url) {
+        Store.updateSettings({ gasUrl: '' });
+        renderSettingsView();
         showToast('已清除雲端網址，切換為本機離線模式');
         return;
       }
+      if (!Store.isValidGasUrl(url)) {
+        showToast('網址格式不正確，須為 https://script.google.com/macros/s/.../exec');
+        return;
+      }
+      Store.updateSettings({ gasUrl: url });
+      applyTypedLocalToken();
+      renderSettingsView();
       const res = await Store.syncAllToCloud();
-      showToast(res.ok ? '已成功同步至 Google Sheets ✓' : `同步失敗：${res.error}`);
+      if (res.ok) {
+        await Store.pullFromCloud({ isAuto: true });
+        renderSettingsView();
+        showToast('已成功同步至 Google Sheets ✓');
+      } else {
+        showToast(`同步失敗：${res.error}`);
+      }
     });
 
     $('btn-refresh-cache').addEventListener('click', async () => {
@@ -2155,7 +2315,14 @@
 
     $('btn-gas-pull').addEventListener('click', async () => {
       const url = $('setting-gas-url').value.trim();
-      if (url) Store.updateSettings({ gasUrl: url });
+      if (url) {
+        if (!Store.isValidGasUrl(url)) {
+          showToast('網址格式不正確，須為 https://script.google.com/macros/s/.../exec');
+          return;
+        }
+        Store.updateSettings({ gasUrl: url });
+      }
+      applyTypedLocalToken();
       const res = await Store.pullFromCloud();
       if (res.ok) {
         showToast('已從雲端還原背誦進度與紀錄 ✓');
@@ -2165,23 +2332,47 @@
       }
     });
 
-    $('btn-copy-sync-link').addEventListener('click', async () => {
-      const inputUrl = $('setting-gas-url').value.trim();
-      if (inputUrl) Store.updateSettings({ gasUrl: inputUrl });
-      const shareUrl = Store.getShareableSyncUrl();
-      if (!shareUrl) {
-        showToast('請先填入 Google Sheets 同步網址');
+    $('btn-save-api-token').addEventListener('click', async () => {
+      const url = $('setting-gas-url').value.trim();
+      if (url && Store.isValidGasUrl(url)) {
+        Store.updateSettings({ gasUrl: url });
+      }
+      const newToken = ($('setting-api-token').value || '').trim();
+      if (!newToken || newToken.length < 4) {
+        showToast('請輸入至少 4 碼的存取通行碼');
         return;
       }
+      const btn = $('btn-save-api-token');
+      btn.disabled = true;
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(shareUrl);
-          showToast('已複製跨裝置連結！在新裝置開啟即可自動同步 ✓');
+        const res = await Store.updateCloudSecrets({ apiToken: newToken });
+        if (res.ok) {
+          $('setting-api-token').value = '';
+          renderSettingsView();
+          showToast('已啟用並記住存取通行碼 ✓（其他裝置同步時需輸入相同通行碼）');
         } else {
-          window.prompt('請複製以下跨裝置快速連結：', shareUrl);
+          showToast(`設定通行碼失敗：${res.error}`);
         }
-      } catch (_) {
-        window.prompt('請複製以下跨裝置快速連結：', shareUrl);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('btn-clear-api-token').addEventListener('click', async () => {
+      if (!window.confirm('確定要關閉雲端存取通行碼保護嗎？')) return;
+      const btn = $('btn-clear-api-token');
+      btn.disabled = true;
+      try {
+        const res = await Store.updateCloudSecrets({ apiToken: '' });
+        if (res.ok) {
+          $('setting-api-token').value = '';
+          renderSettingsView();
+          showToast('已關閉雲端存取通行碼保護');
+        } else {
+          showToast(`關閉失敗：${res.error}`);
+        }
+      } finally {
+        btn.disabled = false;
       }
     });
 
@@ -2350,6 +2541,8 @@
       if (opts.showToastOnSuccess) {
         showToast('已從 Google Sheets 同步最新資料 ✓');
       }
+    } else if (res && res.auth_error) {
+      showToast('雲端已設定存取通行碼，請至「⚙ 系統設定」輸入後還原');
     } else if (opts.showToastOnSuccess && res && res.error) {
       showToast(`雲端同步失敗：${res.error}`);
     }
@@ -2360,9 +2553,6 @@
     applyThemeAndFont();
     const verEl = $('app-version-tag');
     if (verEl) verEl.textContent = APP_VERSION;
-
-    // 若網址列帶有 ?gas=... 自動擷取並儲存同步網址
-    const capturedGasUrl = Store.captureGasUrlFromQuery();
 
     todayScheduleByBook.gl = findTodayScheduleIdForBook('gl');
     todayScheduleByBook.rxl = findTodayScheduleIdForBook('rxl');
@@ -2386,10 +2576,8 @@
 
     // 開啟網站若偵測到 Google Sheets 雲端同步網址，自動將雲端資料同步到目前裝置
     if (settings.gasUrl) {
-      runAutoCloudSync(0, { isInitial: true, showToastOnSuccess: Boolean(capturedGasUrl) });
+      runAutoCloudSync(0, { isInitial: true });
     }
-    // 補送離線期間累積的善行日誌打卡日期
-    Store.flushGoodDeedsQueue();
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});

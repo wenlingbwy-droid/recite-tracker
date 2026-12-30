@@ -1,12 +1,14 @@
 /**
- * 狀態管理、LocalStorage 持久化、樂觀更新＋防抖 GAS 雲端同步、CSV/JSON 匯出（v1.9）
+ * 狀態管理、LocalStorage 持久化、樂觀更新＋防抖 GAS 雲端同步、CSV/JSON 匯出（v2.5 資安強化版）
  * - Logs 採「一本書目一天一筆彙總（DAY-YYYY-MM-DD-<書目>）」，大幅減少雲端筆數
  * - 支援會考書目狀態（Books 工作表）自動同步
+ * - 機密資訊（Gemini Key、音檔資料夾、善行 GAS ID）僅存 GAS ScriptProperties，本機僅存布林狀態
  */
 
 window.ReciteStore = (() => {
   const STORAGE_KEY = 'recite_tracker_state_v1';
   const SYNC_DEBOUNCE_MS = 2000;
+  const SENSITIVE_LEGACY_KEYS = ['audioDriveFolder', 'geminiApiKey', 'goodDeedsGasId'];
 
   let syncTimer = null;
   let pendingScheduleIds = new Set();
@@ -41,17 +43,21 @@ window.ReciteStore = (() => {
       booksStatus,
       examRecords: [],     // [{ timestamp, label, limitSec, elapsedSec, deductions, passed }]
       pendingSync: { scheduleIds: [], logIds: [], bookIds: [], settingsDirty: false },
+      cloudSecretsStatus: {
+        hasApiToken: false,
+        hasGeminiApiKey: false,
+        hasAudioDriveFolder: false,
+        hasGoodDeedsGasId: false
+      },
       settings: {
         theme: 'light',
         fontSize: 22,
         defaultTargetReps: 10,
         haptic: true,
         gasUrl: '',
-        audioDriveFolder: '',
-        geminiApiKey: '',
+        apiToken: '',
         ttsVoice: 'Kore',
         ttsModel: 'gemini-2.5-flash-preview-tts',
-        goodDeedsGasId: '',
         goodDeedsDeedName: '背書',
         goodDeedsLastCheckedDate: '',
         goodDeedsPendingDates: [],
@@ -62,18 +68,38 @@ window.ReciteStore = (() => {
     };
   }
 
+  function stripSensitiveSettings(settingsObj) {
+    const cleaned = { ...(settingsObj || {}) };
+    let stripped = false;
+    SENSITIVE_LEGACY_KEYS.forEach((k) => {
+      if (k in cleaned) {
+        delete cleaned[k];
+        stripped = true;
+      }
+    });
+    return { cleaned, stripped };
+  }
+
   function loadRawState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return createDefaultState();
       const parsed = JSON.parse(raw);
       const base = createDefaultState();
-      return {
+      const { cleaned: cleanSettings, stripped } = stripSensitiveSettings(parsed.settings);
+      const merged = {
         ...base,
         ...parsed,
         booksStatus: { ...base.booksStatus, ...(parsed.booksStatus || {}) },
-        settings: { ...base.settings, ...(parsed.settings || {}) }
+        cloudSecretsStatus: { ...base.cloudSecretsStatus, ...(parsed.cloudSecretsStatus || {}) },
+        settings: { ...base.settings, ...cleanSettings }
       };
+      if (stripped) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        } catch (_) {}
+      }
+      return merged;
     } catch (e) {
       console.error('Failed to load state:', e);
       return createDefaultState();
@@ -254,12 +280,38 @@ window.ReciteStore = (() => {
     return schedule.target_reps || 3;
   }
 
+  function isValidGasUrl(url) {
+    const val = String(url || '').trim();
+    if (!val) return false;
+    return /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/i.test(val);
+  }
+
   function getSettings() {
     return state.settings;
   }
 
+  function getCloudSecretsStatus() {
+    return {
+      hasApiToken: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasApiToken),
+      hasGeminiApiKey: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasGeminiApiKey),
+      hasAudioDriveFolder: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasAudioDriveFolder),
+      hasGoodDeedsGasId: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasGoodDeedsGasId)
+    };
+  }
+
+  function applySecretsStatus(statusObj) {
+    if (!statusObj || typeof statusObj !== 'object') return;
+    state.cloudSecretsStatus = {
+      hasApiToken: Boolean(statusObj.hasApiToken),
+      hasGeminiApiKey: Boolean(statusObj.hasGeminiApiKey),
+      hasAudioDriveFolder: Boolean(statusObj.hasAudioDriveFolder),
+      hasGoodDeedsGasId: Boolean(statusObj.hasGoodDeedsGasId)
+    };
+  }
+
   function updateSettings(patch, opts = {}) {
-    state.settings = { ...state.settings, ...patch };
+    const { cleaned } = stripSensitiveSettings(patch);
+    state.settings = { ...state.settings, ...cleaned };
     saveLocal();
     if (opts.syncToCloud) {
       queueCloudSync(null, null, null, true);
@@ -268,25 +320,55 @@ window.ReciteStore = (() => {
   }
 
   function buildCloudSettingsPayload() {
+    // 僅同步非敏感偏好設定；所有機密資訊皆透過 updateCloudSecrets 存於 GAS ScriptProperties
     return {
       defaultTargetReps: Number(state.settings.defaultTargetReps || 10),
-      audioDriveFolder: String(state.settings.audioDriveFolder || '').trim(),
-      geminiApiKey: String(state.settings.geminiApiKey || '').trim(),
       ttsVoice: String(state.settings.ttsVoice || 'Kore').trim(),
       ttsModel: String(state.settings.ttsModel || 'gemini-2.5-flash-preview-tts').trim(),
-      goodDeedsGasId: String(state.settings.goodDeedsGasId || '').trim(),
       goodDeedsDeedName: String(state.settings.goodDeedsDeedName || '背書').trim() || '背書'
     };
   }
 
+  /**
+   * 安全更新 GAS 伺服器端機密設定（存入 ScriptProperties，不回傳明文、不存 localStorage）
+   */
+  async function updateCloudSecrets(secretsObj) {
+    const url = (state.settings.gasUrl || '').trim();
+    if (!url || !isValidGasUrl(url)) {
+      return { ok: false, error: '請先設定有效的 Google Sheets 雲端同步網址（https://script.google.com/macros/s/.../exec）' };
+    }
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'update_secrets',
+          token: (state.settings.apiToken || '').trim(),
+          secrets: secretsObj || {}
+        })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (!json || json.ok === false) {
+        return { ok: false, auth_error: Boolean(json && json.auth_error), error: (json && json.error) || '雲端儲存機密設定失敗' };
+      }
+      if (json.secretsStatus) {
+        applySecretsStatus(json.secretsStatus);
+      }
+      if (secretsObj && Object.prototype.hasOwnProperty.call(secretsObj, 'apiToken')) {
+        state.settings.apiToken = String(secretsObj.apiToken || '').trim();
+      }
+      saveLocal();
+      return { ok: true, secretsStatus: getCloudSecretsStatus() };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  }
+
   let isFlushingGoodDeeds = false;
 
-  function normalizeGoodDeedsGasUrl(raw) {
-    const val = String(raw || '').trim();
-    if (!val) return '';
-    if (/^https?:\/\//i.test(val)) return val;
-    const cleanId = val.replace(/^\/+|\/+$/g, '');
-    return `https://script.google.com/macros/s/${cleanId}/exec`;
+  function hasGoodDeedsBackendReady() {
+    return Boolean(isValidGasUrl(state.settings.gasUrl) && getCloudSecretsStatus().hasGoodDeedsGasId);
   }
 
   function ensureGoodDeedsArrays() {
@@ -317,13 +399,12 @@ window.ReciteStore = (() => {
   }
 
   /**
-   * 將指定日期（YYYY-MM-DD）加入待補送佇列並嘗試立即同步至善行日誌 GAS
-   * 若當下無網路或多天離線，日期會保留在本機佇列，待恢復連線時逐日補打對應日期
+   * 將指定日期（YYYY-MM-DD）加入待補送佇列並嘗試立即透過主 GAS 後端代轉同步至善行日誌
    */
   function queueGoodDeedsCheckin(dateStr = getLocalDateStr()) {
     const cleanDate = String(dateStr || '').trim().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return;
-    if (!normalizeGoodDeedsGasUrl(state.settings.goodDeedsGasId)) return;
+    if (!hasGoodDeedsBackendReady()) return;
 
     ensureGoodDeedsArrays();
     if (state.settings.goodDeedsSyncedDates.includes(cleanDate)) return;
@@ -336,11 +417,16 @@ window.ReciteStore = (() => {
   }
 
   /**
-   * 通知「善行日誌」GAS 幫指定日期的「背書」項目打勾（必帶明確 date: YYYY-MM-DD）
+   * 透過主 GAS 後端代為呼叫「善行日誌」GAS 幫指定日期的「背書」項目打勾（前端不持有善行 GAS ID）
    */
   async function notifyGoodDeedsCheckin({ dateStr = getLocalDateStr(), force = false } = {}) {
-    const url = normalizeGoodDeedsGasUrl(state.settings.goodDeedsGasId);
-    if (!url) return { ok: false, skipped: true, error: '尚未設定善行日誌 GAS ID' };
+    const url = (state.settings.gasUrl || '').trim();
+    if (!isValidGasUrl(url)) {
+      return { ok: false, skipped: true, error: '尚未設定有效的 Google Sheets 雲端同步網址' };
+    }
+    if (!getCloudSecretsStatus().hasGoodDeedsGasId) {
+      return { ok: false, skipped: true, error: '尚未設定善行日誌 GAS ID' };
+    }
 
     const cleanDate = String(dateStr || getLocalDateStr()).trim().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
@@ -358,18 +444,16 @@ window.ReciteStore = (() => {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
-          action: 'external_checkin',
-          source: 'recite-tracker',
+          action: 'good_deeds_checkin',
+          token: (state.settings.apiToken || '').trim(),
           date: cleanDate,
-          deed_name: deedName,
-          value: true
+          deed_name: deedName
         })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      if (!json.ok) {
-        const skipReason = Array.isArray(json.skipped) && json.skipped[0]?.reason;
-        throw new Error(json.error || skipReason || '善行系統回應失敗');
+      if (!json || !json.ok) {
+        throw new Error((json && json.error) || '善行系統回應失敗');
       }
       markGoodDeedsDateSynced(cleanDate);
       return { ok: true, data: json, date: cleanDate, deedName };
@@ -388,8 +472,7 @@ window.ReciteStore = (() => {
    * 逐日補送所有尚未送出的離線背書日期至善行日誌 GAS
    */
   async function flushGoodDeedsQueue() {
-    const url = normalizeGoodDeedsGasUrl(state.settings.goodDeedsGasId);
-    if (!url || isFlushingGoodDeeds) return { ok: false, skipped: true, syncedCount: 0 };
+    if (!hasGoodDeedsBackendReady() || isFlushingGoodDeeds) return { ok: false, skipped: true, syncedCount: 0 };
 
     ensureGoodDeedsArrays();
     const pendingDates = [...state.settings.goodDeedsPendingDates];
@@ -401,7 +484,7 @@ window.ReciteStore = (() => {
       for (const d of pendingDates) {
         const res = await notifyGoodDeedsCheckin({ dateStr: d, force: true });
         if (res.ok) syncedCount += 1;
-        else break; // 若仍斷網則停止，保留剩餘日期等待下次重試
+        else break;
       }
       return { ok: true, syncedCount, remaining: state.settings.goodDeedsPendingDates.length };
     } finally {
@@ -413,8 +496,12 @@ window.ReciteStore = (() => {
    * 掃描近 N 天有背書紀錄的日期（含多天離線或補登資料），補同步尚未打勾的日期至善行日誌
    */
   async function syncRecentLogsToGoodDeeds(daysBack = 31) {
-    const url = normalizeGoodDeedsGasUrl(state.settings.goodDeedsGasId);
-    if (!url) return { ok: false, error: '請先填入善行日誌 GAS ID' };
+    if (!isValidGasUrl(state.settings.gasUrl)) {
+      return { ok: false, error: '請先設定 Google Sheets 雲端同步網址' };
+    }
+    if (!getCloudSecretsStatus().hasGoodDeedsGasId) {
+      return { ok: false, error: '請先填入並儲存善行日誌 GAS ID' };
+    }
 
     ensureGoodDeedsArrays();
     const cutoff = new Date();
@@ -541,6 +628,7 @@ window.ReciteStore = (() => {
     try {
       const bodyObj = {
         action: 'sync',
+        token: (state.settings.apiToken || '').trim(),
         schedules: schedulesPayload,
         logs: logsPayload,
         books: booksPayload
@@ -552,6 +640,12 @@ window.ReciteStore = (() => {
         body: JSON.stringify(bodyObj)
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (json && json.ok === false) {
+        const err = new Error(json.error || '雲端同步失敗');
+        err.auth_error = Boolean(json.auth_error);
+        throw err;
+      }
       emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
       return { ok: true };
     } catch (err) {
@@ -561,14 +655,15 @@ window.ReciteStore = (() => {
       bookIdsToSend.forEach((id) => pendingBookIds.add(id));
       if (sendSettings) pendingSettingsDirty = true;
       persistPendingQueue();
-      emitSyncState('error', '同步待重試');
-      return { ok: false, error: err.message };
+      emitSyncState('error', err.auth_error ? '通行碼錯誤' : '同步待重試');
+      return { ok: false, auth_error: Boolean(err.auth_error), error: err.message };
     }
   }
 
   async function syncAllToCloud() {
     const url = (state.settings.gasUrl || '').trim();
     if (!url) return { ok: false, error: '尚未設定 GAS 網址' };
+    if (!isValidGasUrl(url)) return { ok: false, error: 'GAS 網址格式必須為 https://script.google.com/macros/s/.../exec' };
     emitSyncState('syncing', '全量同步中…');
     try {
       state.logs = compactLogsArray(state.logs);
@@ -599,6 +694,7 @@ window.ReciteStore = (() => {
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'full_sync',
+          token: (state.settings.apiToken || '').trim(),
           schedules: schedulesPayload,
           logs: state.logs,
           books: booksPayload,
@@ -606,6 +702,12 @@ window.ReciteStore = (() => {
         })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (json && json.ok === false) {
+        const err = new Error(json.error || '雲端全量同步失敗');
+        err.auth_error = Boolean(json.auth_error);
+        throw err;
+      }
       pendingScheduleIds.clear();
       pendingLogIds.clear();
       pendingBookIds.clear();
@@ -614,25 +716,35 @@ window.ReciteStore = (() => {
       emitSyncState('synced', `已同步 ${formatTimeHHMM()}`);
       return { ok: true };
     } catch (err) {
-      emitSyncState('error', '同步失敗');
-      return { ok: false, error: err.message };
+      emitSyncState('error', err.auth_error ? '通行碼錯誤' : '同步失敗');
+      return { ok: false, auth_error: Boolean(err.auth_error), error: err.message };
     }
   }
 
   async function pullFromCloud(options = {}) {
     const url = (state.settings.gasUrl || '').trim();
     if (!url) return { ok: false, error: '尚未設定 GAS 網址' };
+    if (!isValidGasUrl(url)) return { ok: false, error: 'GAS 網址格式必須為 https://script.google.com/macros/s/.../exec' };
     if (isPulling) return { ok: false, reason: 'already_pulling' };
 
     isPulling = true;
     emitSyncState('syncing', options.isAuto ? '雲端同步中…' : '還原中…');
     try {
-      const sep = url.includes('?') ? '&' : '?';
-      const res = await fetch(`${url}${sep}action=pull&_t=${Date.now()}`);
+      // 改用 POST 傳遞 token，避免存取通行碼出現在 URL 查詢字串或伺服器紀錄中
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'pull',
+          token: (state.settings.apiToken || '').trim()
+        })
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data && data.ok === false) {
-        throw new Error(data.error || '雲端回傳錯誤');
+        const err = new Error(data.error || '雲端回傳錯誤');
+        err.auth_error = Boolean(data.auth_error);
+        throw err;
       }
 
       let updatedCount = 0;
@@ -694,7 +806,7 @@ window.ReciteStore = (() => {
         });
       }
 
-      // 還原雲端系統設定（每日預設目標遍數、音檔雲端資料夾路徑）
+      // 還原雲端非敏感系統設定（絕不接收或存放任何機密欄位明文）
       if (data.settings && typeof data.settings === 'object' && !pendingSettingsDirty) {
         if (data.settings.defaultTargetReps !== undefined && data.settings.defaultTargetReps !== '') {
           const parsedReps = Number(data.settings.defaultTargetReps);
@@ -702,24 +814,20 @@ window.ReciteStore = (() => {
             state.settings.defaultTargetReps = parsedReps;
           }
         }
-        if (data.settings.audioDriveFolder !== undefined) {
-          state.settings.audioDriveFolder = String(data.settings.audioDriveFolder || '').trim();
-        }
-        if (data.settings.geminiApiKey !== undefined) {
-          state.settings.geminiApiKey = String(data.settings.geminiApiKey || '').trim();
-        }
         if (data.settings.ttsVoice) {
           state.settings.ttsVoice = String(data.settings.ttsVoice).trim();
         }
         if (data.settings.ttsModel) {
           state.settings.ttsModel = String(data.settings.ttsModel).trim();
         }
-        if (data.settings.goodDeedsGasId !== undefined) {
-          state.settings.goodDeedsGasId = String(data.settings.goodDeedsGasId || '').trim();
-        }
         if (data.settings.goodDeedsDeedName !== undefined && String(data.settings.goodDeedsDeedName).trim()) {
           state.settings.goodDeedsDeedName = String(data.settings.goodDeedsDeedName).trim();
         }
+      }
+
+      // 接收機密設定的布林狀態（僅知道「有無設定」，前端不持有明文）
+      if (data.secretsStatus && typeof data.secretsStatus === 'object') {
+        applySecretsStatus(data.secretsStatus);
       }
 
       // 還原會考書目狀態（Books 工作表）
@@ -757,8 +865,8 @@ window.ReciteStore = (() => {
       return { ok: true, updatedCount };
     } catch (err) {
       console.error('GAS pull failed:', err);
-      emitSyncState('error', options.isAuto ? '雲端離線' : '還原失敗');
-      return { ok: false, error: err.message };
+      emitSyncState('error', err.auth_error ? '通行碼錯誤' : (options.isAuto ? '雲端離線' : '還原失敗'));
+      return { ok: false, auth_error: Boolean(err.auth_error), error: err.message };
     } finally {
       isPulling = false;
     }
@@ -766,7 +874,7 @@ window.ReciteStore = (() => {
 
   async function autoSyncFromCloud(minIntervalMs = 0) {
     const url = (state.settings.gasUrl || '').trim();
-    if (!url) return { ok: false, reason: 'no_url' };
+    if (!url || !isValidGasUrl(url)) return { ok: false, reason: 'no_url' };
     if (minIntervalMs > 0 && Date.now() - lastPullAt < minIntervalMs) {
       return { ok: false, reason: 'fresh' };
     }
@@ -774,33 +882,14 @@ window.ReciteStore = (() => {
       return { ok: false, reason: 'local_busy' };
     }
     if (pendingScheduleIds.size > 0 || pendingLogIds.size > 0 || pendingBookIds.size > 0 || pendingSettingsDirty) {
-      await flushCloudSync();
+      const flushRes = await flushCloudSync();
+      if (flushRes && flushRes.auth_error) return flushRes;
     }
-    flushGoodDeedsQueue();
-    return pullFromCloud({ isAuto: true });
-  }
-
-  function captureGasUrlFromQuery() {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const gasParam = (params.get('gas') || '').trim();
-      if (gasParam && /^https:\/\/script\.google\.com\//i.test(gasParam)) {
-        updateSettings({ gasUrl: gasParam });
-        params.delete('gas');
-        const cleanQuery = params.toString();
-        const cleanUrl = `${window.location.pathname}${cleanQuery ? '?' + cleanQuery : ''}${window.location.hash}`;
-        window.history.replaceState({}, '', cleanUrl);
-        return gasParam;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  function getShareableSyncUrl() {
-    const gasUrl = (state.settings.gasUrl || '').trim();
-    if (!gasUrl) return '';
-    const base = `${window.location.origin}${window.location.pathname}`;
-    return `${base}?gas=${encodeURIComponent(gasUrl)}`;
+    const pullRes = await pullFromCloud({ isAuto: true });
+    if (pullRes && pullRes.ok) {
+      flushGoodDeedsQueue();
+    }
+    return pullRes;
   }
 
   function recordRep(scheduleId, delta, modeLabel) {
@@ -1216,7 +1305,11 @@ window.ReciteStore = (() => {
   }
 
   function exportJSON() {
-    return JSON.stringify(state, null, 2);
+    // 匯出備份時排除存取通行碼與機密設定，避免備份檔外流憑證
+    const safeSettings = { ...state.settings };
+    delete safeSettings.apiToken;
+    SENSITIVE_LEGACY_KEYS.forEach((k) => delete safeSettings[k]);
+    return JSON.stringify({ ...state, settings: safeSettings }, null, 2);
   }
 
   function importJSON(raw) {
@@ -1225,19 +1318,28 @@ window.ReciteStore = (() => {
       throw new Error('檔案格式不正確，請選擇本工具匯出的 JSON 備份檔');
     }
     const base = createDefaultState();
+    const { cleaned: cleanSettings } = stripSensitiveSettings(parsed.settings);
+    // 保留本機目前的 apiToken（若匯入檔未提供）
+    const curApiToken = state.settings && state.settings.apiToken ? state.settings.apiToken : '';
+    delete cleanSettings.apiToken;
     state = {
       ...base,
       ...parsed,
       logs: compactLogsArray(parsed.logs || []),
       booksStatus: { ...base.booksStatus, ...(parsed.booksStatus || {}) },
-      settings: { ...base.settings, ...(parsed.settings || {}) }
+      cloudSecretsStatus: { ...base.cloudSecretsStatus, ...(parsed.cloudSecretsStatus || {}) },
+      settings: { ...base.settings, ...cleanSettings, apiToken: curApiToken }
     };
     saveLocal();
     return state;
   }
 
   function csvEscape(val) {
-    const str = String(val === undefined || val === null ? '' : val);
+    let str = String(val === undefined || val === null ? '' : val);
+    // 防範試算表 CSV 公式注入（Formula Injection）
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
     if (/[",\n\r]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
@@ -1270,24 +1372,24 @@ window.ReciteStore = (() => {
 
   return {
     getLocalDateStr,
+    isValidGasUrl,
     getAllSchedules,
     getSchedulesByBook,
     getScheduleById,
     getProgress,
     getTargetReps,
     getSettings,
+    getCloudSecretsStatus,
     updateSettings,
+    updateCloudSecrets,
     setSyncListener,
     syncAllToCloud,
     pullFromCloud,
     autoSyncFromCloud,
-    normalizeGoodDeedsGasUrl,
     queueGoodDeedsCheckin,
     notifyGoodDeedsCheckin,
     flushGoodDeedsQueue,
     syncRecentLogsToGoodDeeds,
-    captureGasUrlFromQuery,
-    getShareableSyncUrl,
     recordRep,
     toggleDone,
     toggleWeak,

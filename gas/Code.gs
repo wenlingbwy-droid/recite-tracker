@@ -1,18 +1,21 @@
 /**
- * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.4）
+ * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.5 資安強化版）
  *
- * 更新內容（v2.4）：
- * 1. 新增 Gemini TTS 產生音檔並存入 Google Drive（POST action=generate_tts）：
- *    呼叫 Gemini TTS API 將經文轉為自然國語人聲（含佛學古文讀音校正提示），
- *    自動封裝為標準 .wav 音檔存進您設定的 Google Drive 資料夾並綁定至該進度！
- * 2. 「Settings」工作表同步新增 geminiApiKey、ttsVoice、ttsModel。
+ * 資安強化內容（v2.5）：
+ * 1. 機密資訊改存伺服器端 ScriptProperties（不寫入試算表、絕不回傳明文給前端）：
+ *    - GEMINI_API_KEY、AUDIO_DRIVE_FOLDER、GOOD_DEEDS_GAS_ID、API_TOKEN
+ *    - 首次執行會自動把舊版 Settings 工作表內的敏感欄位安全搬移至 ScriptProperties 並從工作表清除。
+ *    - 前端僅收到布林狀態（hasGeminiApiKey、hasAudioDriveFolder、hasGoodDeedsGasId、hasApiToken）。
+ * 2. 新增「存取通行碼（API_TOKEN）」驗證（可選用，設定後所有請求必須透過 POST Body 帶入正確通行碼）。
+ * 3. get_audio 強制白名單驗證：僅允許讀取存在於 Schedules.audio_file_id 欄位的音檔，杜絕任意讀檔（IDOR）。
+ * 4. 移除 Drive 檔案 ANYONE_WITH_LINK 公開分享：所有錄音與 TTS 音檔維持 100% 私人存取。
+ * 5. 善行日誌打卡改由 GAS 後端代轉（action: 'good_deeds_checkin'），前端完全不需持有善行 GAS ID。
+ * 6. 寫入試算表文字欄強制純文字格式，防範試算表公式注入（Formula Injection）。
  *
  * 更新步驟（網址不變）：
- * 1. 若先前有修改 appsscript.json 的 oauthScopes，請補上一行外部連線權限：
- *    "https://www.googleapis.com/auth/script.external_request"
+ * 1. 開啟原本的 Google 試算表 →「擴充功能」→「Apps Script」。
  * 2. 全選覆蓋本檔案至 Code.gs 並按 Ctrl+S 儲存。
- * 3. 在上方函式下拉選單選「authorizeDrive」按「執行」，重新授予一次外部請求權限（若有跳出視窗）。
- * 4. 點右上角「部署」→「管理部署作業」→ 鉛筆（編輯）→ 版本選「建立新版本」→「部署」。
+ * 3. 點右上角「部署」→「管理部署作業」→ 鉛筆（編輯）→ 版本選「建立新版本」→「部署」。
  */
 
 const SHEET_SCHEDULES = 'Schedules';
@@ -20,6 +23,15 @@ const SHEET_LOGS = 'Logs';
 const SHEET_BOOKS = 'Books';
 const SHEET_SETTINGS = 'Settings';
 const DEFAULT_AUDIO_FOLDER_NAME = '背誦會考音檔';
+
+// ScriptProperties 機密鍵名（僅存於 GAS 伺服器端，絕不外洩給前端或工作表）
+const PROP_API_TOKEN = 'API_TOKEN';
+const PROP_GEMINI_KEY = 'GEMINI_API_KEY';
+const PROP_AUDIO_FOLDER = 'AUDIO_DRIVE_FOLDER';
+const PROP_GOOD_DEEDS_ID = 'GOOD_DEEDS_GAS_ID';
+
+// 舊版若曾寫在 Settings 工作表的敏感鍵，首次同步會自動搬移至 ScriptProperties 並從工作表移除
+const SENSITIVE_SETTING_KEYS = ['geminiApiKey', 'audioDriveFolder', 'goodDeedsGasId'];
 
 const SCHEDULE_HEADERS = [
   'id', 'book', 'section', 'target_date', 'type', 'content',
@@ -50,6 +62,35 @@ function authorizeDrive() {
   Logger.log('Google Drive 與外部連線授權成功！');
 }
 
+function getScriptProps_() {
+  return PropertiesService.getScriptProperties();
+}
+
+function constantTimeEqual_(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  if (sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
+ * 驗證存取通行碼：
+ * - 若尚未設定 API_TOKEN，放行（相容升級過渡期，並由前端提示建議設定）
+ * - 若已設定 API_TOKEN，必須精準比對通過，否則拒絕
+ */
+function verifyAccessToken_(providedToken) {
+  const expected = String(getScriptProps_().getProperty(PROP_API_TOKEN) || '').trim();
+  if (!expected) return { ok: true, hasToken: false };
+  if (!providedToken || !constantTimeEqual_(String(providedToken).trim(), expected)) {
+    return { ok: false, hasToken: true, error: '存取通行碼錯誤或未填寫，請至「系統設定」輸入正確通行碼' };
+  }
+  return { ok: true, hasToken: true };
+}
+
 function getOrInitSheet_(name, headers) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(name);
@@ -75,6 +116,46 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+/**
+ * 將舊版 Settings 工作表內的機密欄位自動搬移到 ScriptProperties，並從試算表清除明文
+ */
+function migrateSheetSecretsToProperties_(settingSheet) {
+  const props = getScriptProps_();
+  const lastRow = settingSheet.getLastRow();
+  if (lastRow <= 1) return;
+
+  const keyToProp = {
+    geminiApiKey: PROP_GEMINI_KEY,
+    audioDriveFolder: PROP_AUDIO_FOLDER,
+    goodDeedsGasId: PROP_GOOD_DEEDS_ID
+  };
+
+  const rows = settingSheet.getRange(2, 1, lastRow - 1, SETTING_HEADERS.length).getValues();
+  const keptRows = [];
+  let changed = false;
+
+  rows.forEach((r) => {
+    const k = String(r[0] || '').trim();
+    const v = String(r[1] || '').trim();
+    if (keyToProp[k]) {
+      changed = true;
+      if (v && !props.getProperty(keyToProp[k])) {
+        props.setProperty(keyToProp[k], v);
+      }
+      // 不保留敏感明文在工作表中
+    } else if (k) {
+      keptRows.push(r);
+    }
+  });
+
+  if (changed) {
+    settingSheet.getRange(2, 1, lastRow - 1, Math.max(settingSheet.getLastColumn(), SETTING_HEADERS.length)).clearContent();
+    if (keptRows.length > 0) {
+      settingSheet.getRange(2, 1, keptRows.length, SETTING_HEADERS.length).setValues(keptRows);
+    }
+  }
+}
+
 function extractFolderId_(raw) {
   const s = String(raw || '').trim();
   if (!s) return '';
@@ -85,7 +166,20 @@ function extractFolderId_(raw) {
   return s;
 }
 
-function getOrCreateAudioFolder_(folderInput) {
+function normalizeGoodDeedsGasUrl_(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/i.test(val)) {
+    return val;
+  }
+  if (/^[a-zA-Z0-9_-]{20,}$/.test(val)) {
+    return `https://script.google.com/macros/s/${val}/exec`;
+  }
+  return '';
+}
+
+function getOrCreateAudioFolder_() {
+  const folderInput = String(getScriptProps_().getProperty(PROP_AUDIO_FOLDER) || '').trim();
   const folderId = extractFolderId_(folderInput);
   if (folderId) {
     try {
@@ -102,8 +196,35 @@ function getOrCreateAudioFolder_(folderInput) {
 }
 
 /**
- * 將原始 16-bit signed little-endian PCM 位元組陣列封裝為標準 WAV（RIFF/WAVE）位元組陣列
+ * 防範試算表公式注入（Formula Injection）：將 = / + / - / @ 開頭字串轉為純文字安全值
  */
+function sanitizeCellValue_(val) {
+  if (typeof val !== 'string') return val;
+  if (/^[=+\-@\t\r]/.test(val)) {
+    return "'" + val;
+  }
+  return val;
+}
+
+/**
+ * 檢查 file_id 是否屬於 Schedules 工作表登記的音檔白名單（防範 IDOR 任意讀檔）
+ */
+function isWhitelistedAudioFileId_(fileId) {
+  if (!fileId) return false;
+  const schedSheet = getOrInitSheet_(SHEET_SCHEDULES, SCHEDULE_HEADERS);
+  const lastRow = schedSheet.getLastRow();
+  if (lastRow <= 1) return false;
+  const colIdx = SCHEDULE_HEADERS.indexOf('audio_file_id') + 1;
+  if (colIdx <= 0) return false;
+  const values = schedSheet.getRange(2, colIdx, lastRow - 1, 1).getValues();
+  for (let i = 0; i < values.length; i++) {
+    if (String(values[i][0] || '').trim() === fileId) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function wrapPcmToWavBytes_(pcmBytes, sampleRate, numChannels, bitsPerSample) {
   const sr = sampleRate || 24000;
   const ch = numChannels || 1;
@@ -137,7 +258,7 @@ function wrapPcmToWavBytes_(pcmBytes, sampleRate, numChannels, bitsPerSample) {
   pushStr_(header, 'WAVE');
   pushStr_(header, 'fmt ');
   pushUint32_(header, 16);
-  pushUint16_(header, 1); // PCM
+  pushUint16_(header, 1);
   pushUint16_(header, ch);
   pushUint32_(header, sr);
   pushUint32_(header, byteRate);
@@ -150,67 +271,120 @@ function wrapPcmToWavBytes_(pcmBytes, sampleRate, numChannels, bitsPerSample) {
 }
 
 /**
- * GET:
- * - ?action=get_audio&file_id=xxx : 讀取 Google Drive 音檔並以 Base64 回傳
- * - ?action=pull (預設)           : 讀取 Schedules、Logs、Books、Settings
+ * 統一的拉取資料邏輯（只回傳非敏感設定＋機密欄位的布林「是否已設定」狀態）
+ */
+function handlePull_() {
+  const schedSheet = getOrInitSheet_(SHEET_SCHEDULES, SCHEDULE_HEADERS);
+  const logSheet = getOrInitSheet_(SHEET_LOGS, LOG_HEADERS);
+  const bookSheet = getOrInitSheet_(SHEET_BOOKS, BOOK_HEADERS);
+  const settingSheet = getOrInitSheet_(SHEET_SETTINGS, SETTING_HEADERS);
+
+  migrateSheetSecretsToProperties_(settingSheet);
+
+  const schedules = readRowsAsObjects_(schedSheet, SCHEDULE_HEADERS);
+  const logs = readRowsAsObjects_(logSheet, LOG_HEADERS);
+  const books = readRowsAsObjects_(bookSheet, BOOK_HEADERS);
+  const settingsRows = readRowsAsObjects_(settingSheet, SETTING_HEADERS);
+
+  // 只輸出非敏感設定，徹底過濾任何機密欄位
+  const settings = {};
+  settingsRows.forEach((r) => {
+    const k = String(r.key || '').trim();
+    if (k && SENSITIVE_SETTING_KEYS.indexOf(k) === -1) {
+      settings[k] = r.value;
+    }
+  });
+
+  // 機密資訊只回傳「有沒有設定」的布林值，絕不回傳明文內容
+  const props = getScriptProps_();
+  const secretsStatus = {
+    hasApiToken: Boolean(String(props.getProperty(PROP_API_TOKEN) || '').trim()),
+    hasGeminiApiKey: Boolean(String(props.getProperty(PROP_GEMINI_KEY) || '').trim()),
+    hasAudioDriveFolder: Boolean(String(props.getProperty(PROP_AUDIO_FOLDER) || '').trim()),
+    hasGoodDeedsGasId: Boolean(String(props.getProperty(PROP_GOOD_DEEDS_ID) || '').trim())
+  };
+
+  return jsonResponse_({
+    ok: true,
+    version: '2.5',
+    schedules,
+    logs: logs.slice(-2000),
+    books,
+    settings,
+    secretsStatus
+  });
+}
+
+function handleGetAudio_(fileIdRaw) {
+  const fileId = String(fileIdRaw || '').trim();
+  if (!fileId) return jsonResponse_({ ok: false, error: '缺少 file_id' });
+
+  // 強制白名單驗證：只能讀取 Schedules 內登記的音檔
+  if (!isWhitelistedAudioFileId_(fileId)) {
+    return jsonResponse_({ ok: false, error: '拒絕存取：此檔案不屬於已登記的背誦音檔' });
+  }
+
+  const file = DriveApp.getFileById(fileId);
+  const blob = file.getBlob();
+  const mime = String(blob.getContentType() || 'audio/mpeg');
+  if (!/^audio\//i.test(mime) && mime !== 'application/octet-stream' && mime !== 'video/mp4' && mime !== 'video/webm') {
+    return jsonResponse_({ ok: false, error: '拒絕存取：非允許的音訊檔案格式' });
+  }
+
+  const base64 = Utilities.base64Encode(blob.getBytes());
+  return jsonResponse_({
+    ok: true,
+    file_id: file.getId(),
+    file_name: file.getName(),
+    mime_type: mime,
+    base64
+  });
+}
+
+/**
+ * GET — 若未帶有效 token 且已啟用 API_TOKEN，一律拒絕；前端 v2.5 已改採 POST 傳遞 token 避免出現在網址中
  */
 function doGet(e) {
   try {
     const params = (e && e.parameter) || {};
-    if (params.action === 'get_audio') {
-      const fileId = String(params.file_id || '').trim();
-      if (!fileId) return jsonResponse_({ ok: false, error: '缺少 file_id' });
-      const file = DriveApp.getFileById(fileId);
-      const blob = file.getBlob();
-      const base64 = Utilities.base64Encode(blob.getBytes());
-      return jsonResponse_({
-        ok: true,
-        file_id: file.getId(),
-        file_name: file.getName(),
-        mime_type: blob.getContentType() || 'audio/mpeg',
-        base64
-      });
+    const auth = verifyAccessToken_(params.token || '');
+    if (!auth.ok) {
+      return jsonResponse_({ ok: false, auth_error: true, error: auth.error });
     }
-
-    const schedSheet = getOrInitSheet_(SHEET_SCHEDULES, SCHEDULE_HEADERS);
-    const logSheet = getOrInitSheet_(SHEET_LOGS, LOG_HEADERS);
-    const bookSheet = getOrInitSheet_(SHEET_BOOKS, BOOK_HEADERS);
-    const settingSheet = getOrInitSheet_(SHEET_SETTINGS, SETTING_HEADERS);
-
-    const schedules = readRowsAsObjects_(schedSheet, SCHEDULE_HEADERS);
-    const logs = readRowsAsObjects_(logSheet, LOG_HEADERS);
-    const books = readRowsAsObjects_(bookSheet, BOOK_HEADERS);
-    const settingsRows = readRowsAsObjects_(settingSheet, SETTING_HEADERS);
-    const settings = {};
-    settingsRows.forEach((r) => {
-      if (r.key) settings[String(r.key)] = r.value;
-    });
-
-    return jsonResponse_({
-      ok: true,
-      version: '2.4',
-      schedules,
-      logs: logs.slice(-2000),
-      books,
-      settings
-    });
+    if (params.action === 'get_audio') {
+      return handleGetAudio_(params.file_id);
+    }
+    return handlePull_();
   } catch (err) {
     return jsonResponse_({ ok: false, error: err.message });
   }
 }
 
 /**
- * POST:
- * - action === 'generate_tts' : 呼叫 Gemini TTS 生成音檔並存入 Google Drive
- * - action === 'upload_audio' : 上傳音檔至指定 Google Drive 資料夾並更新 Schedules
- * - action === 'sync' / 'full_sync' : 同步進度、打卡彙總、書目狀態與系統設定
+ * POST — 所有讀取、寫入、音檔、TTS、善行代轉皆可走 POST（token 放 Body，不進網址列與伺服器日誌）
  */
 function doPost(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const auth = verifyAccessToken_(payload.token || '');
+    if (!auth.ok) {
+      return jsonResponse_({ ok: false, auth_error: true, error: auth.error });
+    }
 
+    if (payload.action === 'pull') {
+      return handlePull_();
+    }
+    if (payload.action === 'get_audio') {
+      return handleGetAudio_(payload.file_id);
+    }
+    if (payload.action === 'update_secrets') {
+      return handleUpdateSecrets_(payload);
+    }
+    if (payload.action === 'good_deeds_checkin') {
+      return handleGoodDeedsCheckin_(payload);
+    }
     if (payload.action === 'upload_audio') {
       return handleUploadAudio_(payload);
     }
@@ -222,6 +396,7 @@ function doPost(e) {
     const logSheet = getOrInitSheet_(SHEET_LOGS, LOG_HEADERS);
     const bookSheet = getOrInitSheet_(SHEET_BOOKS, BOOK_HEADERS);
     const settingSheet = getOrInitSheet_(SHEET_SETTINGS, SETTING_HEADERS);
+    migrateSheetSecretsToProperties_(settingSheet);
 
     if (Array.isArray(payload.schedules) && payload.schedules.length > 0) {
       upsertByKey_(schedSheet, SCHEDULE_HEADERS, 'id', payload.schedules);
@@ -233,11 +408,14 @@ function doPost(e) {
 
     if (payload.settings && typeof payload.settings === 'object') {
       const nowIso = new Date().toISOString();
-      const settingItems = Object.keys(payload.settings).map((k) => ({
-        key: k,
-        value: payload.settings[k],
-        updated_at: nowIso
-      }));
+      // 嚴格只將非敏感設定寫入工作表，任何敏感鍵一律忽略
+      const settingItems = Object.keys(payload.settings)
+        .filter((k) => SENSITIVE_SETTING_KEYS.indexOf(k) === -1)
+        .map((k) => ({
+          key: k,
+          value: payload.settings[k],
+          updated_at: nowIso
+        }));
       if (settingItems.length > 0) {
         upsertByKey_(settingSheet, SETTING_HEADERS, 'key', settingItems);
       }
@@ -249,12 +427,86 @@ function doPost(e) {
       upsertByKey_(logSheet, LOG_HEADERS, 'id', payload.logs);
     }
 
-    return jsonResponse_({ ok: true, version: '2.2', syncedAt: new Date().toISOString() });
+    return jsonResponse_({ ok: true, version: '2.5', syncedAt: new Date().toISOString() });
   } catch (err) {
     return jsonResponse_({ ok: false, error: err.message });
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * 安全更新伺服器端機密設定（僅存入 ScriptProperties，不寫入試算表、不回傳明文）
+ */
+function handleUpdateSecrets_(payload) {
+  const props = getScriptProps_();
+  const secrets = payload.secrets || {};
+
+  function applySecret_(field, propKey, validator) {
+    if (!(field in secrets)) return;
+    const val = String(secrets[field] === null || secrets[field] === undefined ? '' : secrets[field]).trim();
+    if (!val) {
+      props.deleteProperty(propKey);
+    } else {
+      if (validator && !validator(val)) {
+        throw new Error(`欄位 ${field} 格式不正確`);
+      }
+      props.setProperty(propKey, val);
+    }
+  }
+
+  applySecret_('apiToken', PROP_API_TOKEN);
+  applySecret_('geminiApiKey', PROP_GEMINI_KEY);
+  applySecret_('audioDriveFolder', PROP_AUDIO_FOLDER);
+  applySecret_('goodDeedsGasId', PROP_GOOD_DEEDS_ID, (v) => Boolean(normalizeGoodDeedsGasUrl_(v)));
+
+  return jsonResponse_({
+    ok: true,
+    secretsStatus: {
+      hasApiToken: Boolean(String(props.getProperty(PROP_API_TOKEN) || '').trim()),
+      hasGeminiApiKey: Boolean(String(props.getProperty(PROP_GEMINI_KEY) || '').trim()),
+      hasAudioDriveFolder: Boolean(String(props.getProperty(PROP_AUDIO_FOLDER) || '').trim()),
+      hasGoodDeedsGasId: Boolean(String(props.getProperty(PROP_GOOD_DEEDS_ID) || '').trim())
+    }
+  });
+}
+
+/**
+ * 由 GAS 後端代為呼叫「善行日誌」GAS（前端不需持有善行 GAS ID）
+ */
+function handleGoodDeedsCheckin_(payload) {
+  const rawGd = String(getScriptProps_().getProperty(PROP_GOOD_DEEDS_ID) || '').trim();
+  const url = normalizeGoodDeedsGasUrl_(rawGd);
+  if (!url) {
+    return jsonResponse_({ ok: false, skipped: true, error: '尚未設定善行日誌 GAS ID' });
+  }
+
+  const dateStr = String(payload.date || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return jsonResponse_({ ok: false, error: '日期格式需為 YYYY-MM-DD' });
+  }
+  const deedName = String(payload.deed_name || '背書').trim() || '背書';
+
+  const resp = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'text/plain;charset=utf-8',
+    payload: JSON.stringify({
+      action: 'external_checkin',
+      source: 'recite-tracker',
+      date: dateStr,
+      deed_name: deedName,
+      value: true
+    }),
+    muteHttpExceptions: true
+  });
+
+  const code = resp.getResponseCode();
+  const json = JSON.parse(resp.getContentText() || '{}');
+  if (code < 200 || code >= 300 || !json.ok) {
+    const skipReason = Array.isArray(json.skipped) && json.skipped[0] && json.skipped[0].reason;
+    return jsonResponse_({ ok: false, error: json.error || skipReason || `善行系統回應失敗（HTTP ${code}）` });
+  }
+  return jsonResponse_({ ok: true, date: dateStr, deedName, data: json });
 }
 
 function handleUploadAudio_(payload) {
@@ -266,17 +518,17 @@ function handleUploadAudio_(payload) {
   if (!scheduleId || !base64) {
     return jsonResponse_({ ok: false, error: '缺少進度編號或音檔內容' });
   }
+  if (!/^audio\//i.test(mimeType) && mimeType !== 'video/mp4' && mimeType !== 'video/webm') {
+    return jsonResponse_({ ok: false, error: '僅允許上傳音訊格式檔案' });
+  }
 
-  const folder = getOrCreateAudioFolder_(payload.folder_id || '');
+  const folder = getOrCreateAudioFolder_();
   const safeName = `${scheduleId}_${rawName.replace(/[\\/:*?"<>|]/g, '_')}`;
   const bytes = Utilities.base64Decode(base64);
   const blob = Utilities.newBlob(bytes, mimeType, safeName);
   const file = folder.createFile(blob);
 
-  try {
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  } catch (_) {}
-
+  // 安全強化：不設定 ANYONE_WITH_LINK，維持 100% 私人檔案（僅由 GAS 以本人身分串流讀取）
   const fileId = file.getId();
   const fileName = rawName;
 
@@ -292,15 +544,14 @@ function handleUploadAudio_(payload) {
   return jsonResponse_({
     ok: true,
     file_id: fileId,
-    file_name: fileName,
-    folder_id: folder.getId(),
-    folder_url: folder.getUrl()
+    file_name: fileName
   });
 }
 
 function handleGenerateTts_(payload) {
   const scheduleId = String(payload.schedule_id || '').trim();
-  const apiKey = String(payload.api_key || '').trim();
+  // 安全強化：從伺服器端 ScriptProperties 讀取 Gemini API Key，絕不由前端傳入或回傳
+  const apiKey = String(getScriptProps_().getProperty(PROP_GEMINI_KEY) || '').trim();
   const rawText = String(payload.text || '').trim();
   const voiceName = String(payload.voice || 'Kore').trim() || 'Kore';
   const requestedModel = String(payload.model || 'gemini-2.5-flash-preview-tts').trim();
@@ -310,10 +561,9 @@ function handleGenerateTts_(payload) {
     return jsonResponse_({ ok: false, error: '缺少進度編號或朗讀原文' });
   }
   if (!apiKey) {
-    return jsonResponse_({ ok: false, error: '請先至「系統設定」填入 Gemini API Key' });
+    return jsonResponse_({ ok: false, error: '尚未設定 Gemini API Key，請至「系統設定」儲存後再試' });
   }
 
-  // 將古文句讀符號「‧」轉為自然停頓「，」
   const cleanText = rawText.replace(/‧/g, '，');
   const ttsPrompt = [
     '請用沉穩、莊嚴、吐字清晰、節奏平緩的臺灣國語朗讀以下佛教經典原文。',
@@ -323,8 +573,8 @@ function handleGenerateTts_(payload) {
     cleanText
   ].join('\n');
 
-  // 優先使用指定模型，若回傳 404 自動嘗試備援 TTS 模型
-  const modelQueue = [requestedModel, 'gemini-2.5-flash-preview-tts', 'gemini-3.1-flash-tts-preview']
+  const safeRequestedModel = /^[a-zA-Z0-9._-]+$/.test(requestedModel) ? requestedModel : 'gemini-2.5-flash-preview-tts';
+  const modelQueue = [safeRequestedModel, 'gemini-2.5-flash-preview-tts', 'gemini-3.1-flash-tts-preview']
     .filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
   let inlineData = null;
@@ -333,7 +583,7 @@ function handleGenerateTts_(payload) {
 
   for (let i = 0; i < modelQueue.length; i++) {
     const model = modelQueue[i];
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const reqBody = {
       contents: [{ parts: [{ text: ttsPrompt }] }],
       generationConfig: {
@@ -348,9 +598,11 @@ function handleGenerateTts_(payload) {
       }
     };
 
+    // 使用 x-goog-api-key Header 傳遞金鑰，避免出現在 URL 查詢字串中
     const resp = UrlFetchApp.fetch(endpoint, {
       method: 'post',
       contentType: 'application/json',
+      headers: { 'x-goog-api-key': apiKey },
       payload: JSON.stringify(reqBody),
       muteHttpExceptions: true
     });
@@ -383,7 +635,6 @@ function handleGenerateTts_(payload) {
   const rawMime = String(inlineData.mimeType || inlineData.mime_type || 'audio/L16;codec=pcm;rate=24000');
   const decodedBytes = Utilities.base64Decode(inlineData.data);
 
-  // 若為原始 PCM (audio/L16 或開頭非 RIFF)，自動補上 44-byte WAV 檔頭
   const isAlreadyWav =
     rawMime.toLowerCase().indexOf('wav') >= 0 ||
     (decodedBytes.length >= 4 && decodedBytes[0] === 82 && decodedBytes[1] === 73 && decodedBytes[2] === 70 && decodedBytes[3] === 70);
@@ -405,16 +656,13 @@ function handleGenerateTts_(payload) {
     }
   }
 
-  const folder = getOrCreateAudioFolder_(payload.folder_id || '');
+  const folder = getOrCreateAudioFolder_();
   const displayName = `${label}_TTS.${ext}`;
   const driveFileName = `${scheduleId}_${displayName}`;
   const blob = Utilities.newBlob(finalBytes, finalMime, driveFileName);
   const file = folder.createFile(blob);
 
-  try {
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  } catch (_) {}
-
+  // 安全強化：維持私人檔案，不設公開連結
   const fileId = file.getId();
 
   if (payload.schedule_row && payload.schedule_row.id) {
@@ -426,15 +674,13 @@ function handleGenerateTts_(payload) {
     upsertByKey_(schedSheet, SCHEDULE_HEADERS, 'id', [row]);
   }
 
-  // 一併回傳 base64 讓前端直接快取，產生完馬上按播放零等待！
   return jsonResponse_({
     ok: true,
     file_id: fileId,
     file_name: displayName,
     mime_type: finalMime,
     base64: Utilities.base64Encode(finalBytes),
-    model: usedModel,
-    folder_id: folder.getId()
+    model: usedModel
   });
 }
 
@@ -472,9 +718,10 @@ function upsertByKey_(sheet, headers, keyField, items) {
   items.forEach((item) => {
     if (!item || item[keyField] === undefined || item[keyField] === null || item[keyField] === '') return;
     const key = String(item[keyField]);
-    const rowArr = headers.map((h) =>
-      item[h] === undefined || item[h] === null ? '' : item[h]
-    );
+    const rowArr = headers.map((h) => {
+      const v = item[h] === undefined || item[h] === null ? '' : item[h];
+      return sanitizeCellValue_(v);
+    });
     const rowNum = keyToRow[key];
     if (rowNum) {
       sheet.getRange(rowNum, 1, 1, headers.length).setValues([rowArr]);
@@ -498,7 +745,10 @@ function replaceAllRows_(sheet, headers, items) {
   if (!items || items.length === 0) return;
 
   const rows = items.map((item) =>
-    headers.map((h) => (item[h] === undefined || item[h] === null ? '' : item[h]))
+    headers.map((h) => {
+      const v = item[h] === undefined || item[h] === null ? '' : item[h];
+      return sanitizeCellValue_(v);
+    })
   );
   sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
 }
