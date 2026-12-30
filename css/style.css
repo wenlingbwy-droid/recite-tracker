@@ -273,106 +273,55 @@ button {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ==================== Compact Scalable Book Selector Bar ==================== */
-.book-selector-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* ==================== Multi-Book Switcher ==================== */
+.book-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
   margin-bottom: 12px;
 }
 
-.book-select-wrap {
-  position: relative;
-  flex: 1;
+.book-pill {
   min-width: 0;
-  display: flex;
-  align-items: center;
-  background: var(--surface);
-  border: 1.5px solid var(--border-strong);
+  text-align: left;
+  padding: 8px 9px;
   border-radius: 13px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   box-shadow: var(--shadow-sm);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: all 0.16s ease;
 }
 
-.book-select-wrap:focus-within {
+.book-pill:active {
+  transform: scale(0.98);
+}
+
+.book-pill.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: color-mix(in srgb, var(--surface) 82%, var(--accent-soft));
+  box-shadow: 0 3px 12px rgba(169, 68, 50, 0.12);
 }
 
-.book-select-icon {
-  position: absolute;
-  left: 11px;
-  font-size: 15px;
-  pointer-events: none;
-}
-
-.book-select {
-  width: 100%;
-  appearance: none;
-  -webkit-appearance: none;
-  background: transparent;
-  border: none;
-  outline: none;
-  padding: 11px 32px 11px 34px;
-  font-size: 13.5px;
+.book-pill-title {
+  font-size: 12px;
   font-weight: 700;
   color: var(--ink);
-  cursor: pointer;
-  white-space: nowrap;
+  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.book-select-chevron {
-  position: absolute;
-  right: 11px;
-  font-size: 13px;
-  color: var(--ink-secondary);
-  pointer-events: none;
-}
-
-.book-cycle-btn {
-  flex-shrink: 0;
-  height: 44px;
-  padding: 0 12px;
-  border-radius: 13px;
-  background: var(--surface);
-  border: 1.5px solid var(--border);
-  color: var(--ink-secondary);
-  font-size: 12.5px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.12s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.book-cycle-btn:hover {
-  border-color: var(--accent);
+.book-pill.active .book-pill-title {
   color: var(--accent);
 }
 
-.book-cycle-btn:active {
-  transform: scale(0.95);
-}
-
-.book-cycle-btn.all-done {
-  background: var(--sage-soft);
-  border-color: transparent;
-  color: var(--sage);
-}
-
-.book-range-chip {
-  flex-shrink: 0;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  font-size: 11.5px;
-  font-weight: 600;
+.book-pill-meta {
+  font-size: 11px;
   color: var(--ink-secondary);
-  white-space: nowrap;
+  font-weight: 500;
 }
 
 /* ==================== Stanza / Verse Layout (入行論) ==================== */
@@ -2079,6 +2028,118 @@ button {
   color: var(--ink-secondary);
 }
 
+.chant-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.chant-all-btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.chant-all-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chant-all-btn:active {
+  transform: scale(0.96);
+}
+
+/* 單列橫向滑動書目膠囊列（書目再多都維持單列高度，不佔用經文閱讀區） */
+.chant-chip-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 2px 1px 8px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chant-chip-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.chant-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.15s ease;
+}
+
+.chant-chip:hover {
+  border-color: var(--accent);
+}
+
+.chant-chip:active {
+  transform: scale(0.96);
+}
+
+.chant-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 3px 10px rgba(169, 68, 50, 0.24);
+}
+
+.chant-chip-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.chant-chip.active .chant-chip-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--accent-ink);
+}
+
+/* 常用隨誦書目總覽彈窗 */
+.chant-picker-sheet {
+  max-width: 560px;
+}
+
+.chant-search-wrap {
+  margin-bottom: 12px;
+}
+
+.chant-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-bottom: 4px;
+}
+
 .chant-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3094,11 +3155,11 @@ button {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 14px;
-    align-items: center;
+    align-items: stretch;
     margin-bottom: 14px;
   }
 
-  .schedule-top-grid .book-selector-bar,
+  .schedule-top-grid .book-switcher,
   .schedule-top-grid .summary-banner {
     margin-bottom: 0;
   }

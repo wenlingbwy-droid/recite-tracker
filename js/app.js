@@ -10,13 +10,7 @@
   const DataXXBJ = window.ReciteDataXXBJ;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.8';
-
-  const BOOK_LIST = [
-    { id: 'gl', title: '《廣論》聽聞軌理', range: '12/22 ～ 05/31' },
-    { id: 'rxl', title: '《入菩薩行論》一～三品', range: '12/23 ～ 06/30' },
-    { id: 'xxbj', title: '《修心八偈》新譯版', range: '08/31 ～ 01/31' }
-  ];
+  const APP_VERSION = 'v2.8.1';
 
   const ICON_PLAY_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
   const ICON_PAUSE_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -488,53 +482,24 @@
     document.body.style.overflow = '';
   }
 
-  // ==================== Book Selector Bar (Scalable Dropdown) ====================
+  // ==================== Book Switcher Badges ====================
   function updateBookSwitcherUI() {
-    const todaySelect = $('today-book-select');
-    const schedSelect = $('sched-book-select');
-    let doneCount = 0;
+    document.querySelectorAll('.book-switcher .book-pill').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.book === currentBook);
+    });
 
-    if (todaySelect) {
-      todaySelect.innerHTML = BOOK_LIST.map((bk) => {
-        const tid = todayScheduleByBook[bk.id];
-        const sched = tid ? Store.getScheduleById(tid) : null;
-        let suffix = '';
-        if (sched) {
-          const p = Store.getProgress(sched.id);
-          const tgt = Store.getTargetReps(sched);
-          if (p.is_done) {
-            doneCount += 1;
-            suffix = `（✓ 已過關 ${p.total_reps} 遍）`;
-          } else {
-            suffix = `（${sched.date_label}・${p.total_reps}/${tgt} 遍）`;
-          }
-        }
-        return `<option value="${Mask.escapeHtml(bk.id)}">${Mask.escapeHtml(bk.title + suffix)}</option>`;
-      }).join('');
-      todaySelect.value = currentBook;
-    }
-
-    const doneChip = $('today-books-done-chip');
-    const cycleBtn = $('btn-today-next-book');
-    if (doneChip) {
-      doneChip.textContent = `${doneCount}/${BOOK_LIST.length}`;
-    }
-    if (cycleBtn) {
-      cycleBtn.classList.toggle('all-done', doneCount === BOOK_LIST.length);
-    }
-
-    if (schedSelect) {
-      schedSelect.innerHTML = BOOK_LIST.map(
-        (bk) => `<option value="${Mask.escapeHtml(bk.id)}">${Mask.escapeHtml(bk.title)}（${Mask.escapeHtml(bk.range)}）</option>`
-      ).join('');
-      schedSelect.value = currentBook;
-    }
-
-    const curBookMeta = BOOK_LIST.find((b) => b.id === currentBook) || BOOK_LIST[0];
-    const rangeChip = $('sched-book-range-chip');
-    if (rangeChip && curBookMeta) {
-      rangeChip.textContent = curBookMeta.range;
-    }
+    // 今日分頁書目小標
+    ['gl', 'rxl', 'xxbj'].forEach((bk) => {
+      const tid = todayScheduleByBook[bk];
+      const sched = tid ? Store.getScheduleById(tid) : null;
+      const el = $(`pill-meta-${bk}`);
+      if (!el || !sched) return;
+      const p = Store.getProgress(sched.id);
+      const tgt = Store.getTargetReps(sched);
+      el.textContent = p.is_done
+        ? `✓ 已過關（${p.total_reps} 遍）`
+        : `${sched.date_label}・${p.total_reps}/${tgt} 遍`;
+    });
   }
 
   function updateThumbPlayButton(btnId, scheduleId) {
@@ -569,7 +534,7 @@
   }
 
   function switchBook(bookId) {
-    if (!BOOK_LIST.some((b) => b.id === bookId)) return;
+    if (bookId !== 'gl' && bookId !== 'rxl' && bookId !== 'xxbj') return;
     currentBook = bookId;
     currentScope = 'day';
     randomDrillRanges = null;
@@ -1293,6 +1258,45 @@
   }
 
   // ==================== Render TAB: 常用隨誦 ====================
+  function renderChantPickerList(keyword = '') {
+    const listEl = $('chant-picker-list');
+    if (!listEl) return;
+    const chants = Store.getSchedulesByBook('chant');
+    const q = String(keyword || '').trim().toLowerCase();
+    const filtered = q
+      ? chants.filter((c) => {
+          const hay = `${c.shortTitle || ''} ${c.section || ''} ${c.subtitle || ''}`.toLowerCase();
+          return hay.includes(q);
+        })
+      : chants;
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = '<div class="empty-state">找不到符合的常用隨誦書目</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map((c) => {
+        const p = Store.getProgress(c.id);
+        const todayReps = Store.getTodayRepsForSchedule(c.id);
+        const active = c.id === currentChantId;
+        const repBadge =
+          todayReps > 0
+            ? `今日 +${todayReps}・共 ${p.total_reps} 遍`
+            : `累計 ${p.total_reps} 遍`;
+        return `
+          <button class="chant-card ${active ? 'active' : ''}" data-pick-chant-id="${Mask.escapeHtml(c.id)}" type="button">
+            <div class="chant-card-top">
+              <span class="chant-card-title">${Mask.escapeHtml(c.shortTitle || c.section)}</span>
+              <span class="chant-card-reps ${p.total_reps > 0 ? 'has-reps' : ''}">${repBadge}</span>
+            </div>
+            <div class="chant-card-meta">${Mask.escapeHtml(c.subtitle || '')}${c.subtitle ? ' ・ ' : ''}${c.char_count.toLocaleString()} 字${active ? ' ・ 閱讀中' : ''}</div>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
   function renderChantView() {
     const chants = Store.getSchedulesByBook('chant');
     if (chants.length === 0) return;
@@ -1300,27 +1304,31 @@
     const current = chants.find((c) => c.id === currentChantId) || chants[0];
     currentChantId = current.id;
 
-    // 1. 書目選擇卡片網格
-    $('chant-grid').innerHTML = chants
+    // 1. 更新書目數量按鈕與單列橫向滑動膠囊列（書目再多也不撐高頁面）
+    const countLbl = $('chant-count-label');
+    if (countLbl) countLbl.textContent = `全部 ${chants.length} 部`;
+
+    const stripEl = $('chant-grid');
+    stripEl.innerHTML = chants
       .map((c) => {
         const p = Store.getProgress(c.id);
         const todayReps = Store.getTodayRepsForSchedule(c.id);
         const active = c.id === current.id;
-        const repBadge =
-          todayReps > 0
-            ? `今日 +${todayReps}・共 ${p.total_reps} 遍`
-            : `累計 ${p.total_reps} 遍`;
+        const miniCount =
+          todayReps > 0 ? `+${todayReps}` : p.total_reps > 0 ? `${p.total_reps}` : '';
         return `
-          <button class="chant-card ${active ? 'active' : ''}" data-chant-id="${Mask.escapeHtml(c.id)}" type="button" role="tab">
-            <div class="chant-card-top">
-              <span class="chant-card-title">${Mask.escapeHtml(c.shortTitle || c.section)}</span>
-              <span class="chant-card-reps ${p.total_reps > 0 ? 'has-reps' : ''}">${repBadge}</span>
-            </div>
-            <div class="chant-card-meta">${Mask.escapeHtml(c.subtitle || '')}${c.subtitle ? ' ・ ' : ''}${c.char_count.toLocaleString()} 字</div>
+          <button class="chant-chip ${active ? 'active' : ''}" data-chant-id="${Mask.escapeHtml(c.id)}" type="button" role="tab" aria-selected="${active ? 'true' : 'false'}">
+            <span class="chant-chip-title">${Mask.escapeHtml(c.shortTitle || c.section)}</span>
+            ${miniCount ? `<span class="chant-chip-badge">${miniCount}</span>` : ''}
           </button>
         `;
       })
       .join('');
+
+    const activeChip = stripEl.querySelector('.chant-chip.active');
+    if (activeChip && typeof activeChip.scrollIntoView === 'function') {
+      activeChip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
 
     // 2. 閱讀標題與遮罩狀態
     $('chant-doc-title').textContent = current.section;
@@ -1554,30 +1562,15 @@
     $('btn-close-menu').addEventListener('click', closeMobileMenu);
     $('nav-backdrop').addEventListener('click', closeMobileMenu);
 
-    // Scalable Book Selector Dropdowns & Quick-Cycle Button
-    const todayBookSelect = $('today-book-select');
-    if (todayBookSelect) {
-      todayBookSelect.addEventListener('change', (e) => {
+    // Multi-Book Switcher (both Tab 1 & Tab 3)
+    document.querySelectorAll('.book-switcher').forEach((switcher) => {
+      switcher.addEventListener('click', (e) => {
+        const pill = e.target.closest('.book-pill');
+        if (!pill || !pill.dataset.book) return;
         triggerHaptic(10);
-        switchBook(e.target.value);
+        switchBook(pill.dataset.book);
       });
-    }
-    const schedBookSelect = $('sched-book-select');
-    if (schedBookSelect) {
-      schedBookSelect.addEventListener('change', (e) => {
-        triggerHaptic(10);
-        switchBook(e.target.value);
-      });
-    }
-    const btnTodayNextBook = $('btn-today-next-book');
-    if (btnTodayNextBook) {
-      btnTodayNextBook.addEventListener('click', () => {
-        triggerHaptic(10);
-        const curIdx = BOOK_LIST.findIndex((b) => b.id === currentBook);
-        const nextIdx = (curIdx + 1) % BOOK_LIST.length;
-        switchBook(BOOK_LIST[nextIdx].id);
-      });
-    }
+    });
 
     // Prev / Next day / Back to today
     $('btn-prev-day').addEventListener('click', () => {
@@ -1770,6 +1763,34 @@
       if (!card) return;
       currentChantId = card.dataset.chantId;
       triggerHaptic(8);
+      renderChantView();
+    });
+
+    // 常用隨誦「全部書目＋搜尋」彈窗
+    const openChantPicker = () => {
+      const searchInp = $('chant-picker-search');
+      if (searchInp) searchInp.value = '';
+      renderChantPickerList('');
+      $('chant-picker-modal').classList.remove('hidden');
+      if (searchInp) setTimeout(() => searchInp.focus(), 60);
+    };
+    const closeChantPicker = () => {
+      $('chant-picker-modal').classList.add('hidden');
+    };
+    $('btn-open-chant-picker').addEventListener('click', openChantPicker);
+    $('btn-close-chant-picker').addEventListener('click', closeChantPicker);
+    $('chant-picker-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'chant-picker-modal') closeChantPicker();
+    });
+    $('chant-picker-search').addEventListener('input', (e) => {
+      renderChantPickerList(e.target.value);
+    });
+    $('chant-picker-list').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-pick-chant-id]');
+      if (!card) return;
+      currentChantId = card.dataset.pickChantId;
+      triggerHaptic(8);
+      closeChantPicker();
       renderChantView();
     });
 
@@ -2688,12 +2709,18 @@
 
     // 鍵盤事件（Escape 關閉抽屜；桌機快捷鍵於今日背誦／常用隨誦生效）
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && $('app-nav').classList.contains('open')) {
-        closeMobileMenu();
-        return;
+      if (e.key === 'Escape') {
+        if (!$('chant-picker-modal').classList.contains('hidden')) {
+          $('chant-picker-modal').classList.add('hidden');
+          return;
+        }
+        if ($('app-nav').classList.contains('open')) {
+          closeMobileMenu();
+          return;
+        }
       }
       if (currentTab !== 'tab-today' && currentTab !== 'tab-chant') return;
-      if (!$('add-modal').classList.contains('hidden')) return;
+      if (!$('add-modal').classList.contains('hidden') || !$('chant-picker-modal').classList.contains('hidden')) return;
       const tag = (document.activeElement && document.activeElement.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
