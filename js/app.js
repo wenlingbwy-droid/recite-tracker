@@ -10,15 +10,16 @@
   const DataXXBJ = window.ReciteDataXXBJ;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v3.0.1';
+  const APP_VERSION = 'v3.0.2';
 
   const ICON_PLAY_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
   const ICON_PAUSE_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
   const ICON_LOADING_SVG = '<svg class="play-icon-svg spin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="32 18"/></svg>';
 
-  // 音檔上傳與 TTS 生成狀態
+  // 音檔上傳、刪除與 TTS 生成狀態
   let audioUploadTargetId = null;
   let uploadingScheduleId = null;
+  let deletingScheduleId = null;
   let generatingTtsScheduleId = null;
   const audioErrorBySchedule = {}; // scheduleId -> 完整錯誤訊息（常駐顯示直到關閉或重試）
 
@@ -743,6 +744,7 @@
     const rState = AudioCtrl ? AudioCtrl.getRecordState() : { status: 'idle' };
     const sState = AudioCtrl && AudioCtrl.getSpeechState ? AudioCtrl.getSpeechState() : { status: 'idle' };
     const isUploading = uploadingScheduleId === scheduleId;
+    const isDeleting = deletingScheduleId === scheduleId;
     const isGeneratingTts = generatingTtsScheduleId === scheduleId;
     const isSpeakingThis = sState.scheduleId === scheduleId && sState.status === 'speaking';
 
@@ -755,6 +757,11 @@
 
     if (isUploading) {
       el.innerHTML = `<div class="audio-uploading-row">⏳ 正在上傳音檔至 Google Drive，請稍候…</div>`;
+      return;
+    }
+
+    if (isDeleting) {
+      el.innerHTML = `<div class="audio-uploading-row">🗑 正在刪除雲端音檔，請稍候…</div>`;
       return;
     }
 
@@ -866,8 +873,8 @@
           <button class="mini-btn" data-audio-speed type="button" title="切換播放速度">${aState.speed}x</button>
           <button class="mini-btn" data-audio-tts-gen="${safeSid}" type="button" title="用 Gemini TTS 重新產生音檔">✨</button>
           <button class="mini-btn" data-audio-rec-start="${safeSid}" type="button" title="重新錄音">🎙</button>
-          <button class="mini-btn" data-audio-upload="${safeSid}" type="button" title="更換音檔">⬆</button>
-          <button class="mini-btn" data-audio-remove="${safeSid}" type="button" title="移除音檔連結">✕</button>
+          <button class="mini-btn" data-audio-upload="${safeSid}" type="button" title="更換音檔（會自動刪除雲端舊檔）">⬆</button>
+          <button class="mini-btn" data-audio-remove="${safeSid}" type="button" title="刪除音檔（同步移至 Google Drive 垃圾桶）">✕</button>
         </div>
       </div>
       ${showTransport ? `
@@ -2488,15 +2495,23 @@
       }
 
       const removeBtn = e.target.closest('[data-audio-remove]');
-      if (removeBtn) {
+      if (removeBtn && AudioCtrl) {
         const sid = removeBtn.dataset.audioRemove;
-        if (!window.confirm('確定要移除此進度的音檔連結嗎？（Google 雲端硬碟原檔不會被刪除）')) return;
-        if (AudioCtrl && AudioCtrl.getState().scheduleId === sid) {
-          AudioCtrl.stop();
-        }
-        Store.clearAudioInfo(sid);
+        if (!window.confirm('確定要刪除此進度的音檔嗎？（會同步將 Google 雲端硬碟上的音檔移至垃圾桶）')) return;
+        delete audioErrorBySchedule[sid];
+        deletingScheduleId = sid;
         refreshVisibleAudioCards();
-        showToast('已移除此段音檔連結');
+        try {
+          await AudioCtrl.deleteAudio(sid);
+          showToast('已刪除此段音檔並移至 Google Drive 垃圾桶 ✓');
+        } catch (err) {
+          const fullErr = `刪除音檔失敗：${err.message || err}`;
+          audioErrorBySchedule[sid] = fullErr;
+          showToast(fullErr, { isError: true });
+        } finally {
+          deletingScheduleId = null;
+          refreshVisibleAudioCards();
+        }
       }
     };
 

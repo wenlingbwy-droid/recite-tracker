@@ -1,7 +1,8 @@
 /**
- * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.9）
+ * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.10）
  *
  * 版本歷程與功能說明：
+ * - v2.10：新增 `delete_audio` 端點，刪除音檔時同步將 Google Drive 檔案移至垃圾桶；重新錄製／上傳／TTS 產檔時一併清理該進度殘留的舊音檔。
  * - v2.9：統計工作表自動移至試算表最後方並設定工作表標籤顏色、月統計日期欄寬 32px／年統計月份欄寬 64px、支援右側「合計遍數＋總字數」雙摘要欄與表格底色美化。
  * - v2.8：新增 `export_stats_sheet` 端點，自動產生各經典每日／每月誦讀遍數統計工作表（禁止覆蓋核心工作表）。
  * - v2.7：新增善行日誌存取密碼 `GOOD_DEEDS_API_TOKEN` 存於 ScriptProperties，由後端 POST 代轉驗證。
@@ -310,7 +311,7 @@ function handlePull_() {
 
   return jsonResponse_({
     ok: true,
-    version: '2.9',
+    version: '2.10',
     schedules,
     logs: logs.slice(-2000),
     books,
@@ -392,6 +393,9 @@ function doPost(e) {
     if (payload.action === 'upload_audio') {
       return handleUploadAudio_(payload);
     }
+    if (payload.action === 'delete_audio') {
+      return handleDeleteAudio_(payload);
+    }
     if (payload.action === 'generate_tts') {
       return handleGenerateTts_(payload);
     }
@@ -434,7 +438,7 @@ function doPost(e) {
       upsertByKey_(logSheet, LOG_HEADERS, 'id', payload.logs);
     }
 
-    return jsonResponse_({ ok: true, version: '2.9', syncedAt: new Date().toISOString() });
+    return jsonResponse_({ ok: true, version: '2.10', syncedAt: new Date().toISOString() });
   } catch (err) {
     return jsonResponse_({ ok: false, error: err.message });
   } finally {
@@ -547,6 +551,83 @@ function trashOldAudioFileIfUnused_(oldFileId, newFileId) {
   }
 }
 
+/**
+ * 清理音檔資料夾中同一 scheduleId（前綴 `${scheduleId}_`）且已不再被任何進度引用的殘留舊音檔
+ */
+function trashUnusedSchedulePrefixFiles_(folder, scheduleId, keepFileId) {
+  const trashed = [];
+  if (!folder || !scheduleId) return trashed;
+  const prefix = `${scheduleId}_`;
+  try {
+    const iter = folder.getFiles();
+    while (iter.hasNext()) {
+      const f = iter.next();
+      const fid = f.getId();
+      if (fid === keepFileId) continue;
+      const fname = String(f.getName() || '');
+      if (fname.indexOf(prefix) !== 0) continue;
+      if (isWhitelistedAudioFileId_(fid)) continue;
+      try {
+        f.setTrashed(true);
+        trashed.push(fid);
+      } catch (_) {}
+    }
+  } catch (_) {}
+  return trashed;
+}
+
+function clearScheduleAudioColumns_(schedSheet, scheduleId) {
+  const lastRow = schedSheet.getLastRow();
+  if (lastRow <= 1 || !scheduleId) return false;
+  const idCol = SCHEDULE_HEADERS.indexOf('id') + 1;
+  const fileIdCol = SCHEDULE_HEADERS.indexOf('audio_file_id') + 1;
+  const fileNameCol = SCHEDULE_HEADERS.indexOf('audio_name') + 1;
+  if (idCol <= 0 || fileIdCol <= 0 || fileNameCol <= 0) return false;
+  const ids = schedSheet.getRange(2, idCol, lastRow - 1, 1).getValues();
+  for (let i = 0; i < ids.length; i++) {
+    if (String(ids[i][0] || '').trim() === scheduleId) {
+      const rowNum = i + 2;
+      schedSheet.getRange(rowNum, fileIdCol).setValue('');
+      schedSheet.getRange(rowNum, fileNameCol).setValue('');
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 刪除指定進度之雲端音檔：清空 Schedules 登記欄位，並將 Google Drive 對應舊檔安全移至垃圾桶
+ */
+function handleDeleteAudio_(payload) {
+  const scheduleId = String(payload.schedule_id || '').trim();
+  if (!scheduleId) {
+    return jsonResponse_({ ok: false, error: '缺少進度編號' });
+  }
+
+  const schedSheet = getOrInitSheet_(SHEET_SCHEDULES, SCHEDULE_HEADERS);
+  const storedFileId = getScheduleAudioFileId_(schedSheet, scheduleId);
+  clearScheduleAudioColumns_(schedSheet, scheduleId);
+
+  const trashedIds = [];
+  const primaryTrashed = trashOldAudioFileIfUnused_(storedFileId, '');
+  if (primaryTrashed) trashedIds.push(primaryTrashed);
+
+  try {
+    const folder = getOrCreateAudioFolder_();
+    const extraTrashed = trashUnusedSchedulePrefixFiles_(folder, scheduleId, '');
+    extraTrashed.forEach((id) => {
+      if (trashedIds.indexOf(id) === -1) trashedIds.push(id);
+    });
+  } catch (_) {}
+
+  return jsonResponse_({
+    ok: true,
+    deleted: true,
+    deleted_file_id: primaryTrashed || trashedIds[0] || '',
+    deleted_count: trashedIds.length
+  });
+}
+
 function handleUploadAudio_(payload) {
   const scheduleId = String(payload.schedule_id || '').trim();
   const base64 = String(payload.base64 || '');
@@ -580,8 +661,9 @@ function handleUploadAudio_(payload) {
       audio_name: fileName
     });
     upsertByKey_(schedSheet, SCHEDULE_HEADERS, 'id', [row]);
-    // 新檔建置並登記完成後，將不再被任何進度引用的舊音檔安全移至 Google Drive 垃圾桶
+    // 新檔建置並登記完成後，將不再被任何進度引用的舊音檔與同進度殘留舊檔安全移至 Google Drive 垃圾桶
     replacedFileId = trashOldAudioFileIfUnused_(prevFileId, fileId);
+    trashUnusedSchedulePrefixFiles_(folder, scheduleId, fileId);
   }
 
   return jsonResponse_({
@@ -719,8 +801,9 @@ function handleGenerateTts_(payload) {
       audio_name: displayName
     });
     upsertByKey_(schedSheet, SCHEDULE_HEADERS, 'id', [row]);
-    // 新 TTS 音檔建置並登記完成後，將舊音檔安全移至 Google Drive 垃圾桶
+    // 新 TTS 音檔建置並登記完成後，將舊音檔與同進度殘留舊檔安全移至 Google Drive 垃圾桶
     replacedFileId = trashOldAudioFileIfUnused_(prevFileId, fileId);
+    trashUnusedSchedulePrefixFiles_(folder, scheduleId, fileId);
   }
 
   return jsonResponse_({

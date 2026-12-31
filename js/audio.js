@@ -622,6 +622,48 @@ window.ReciteAudio = (() => {
     return data;
   }
 
+  /**
+   * 刪除指定進度的音檔（同步通知 GAS 將 Google Drive 檔案移至垃圾桶，並清掉本機快取）
+   */
+  async function deleteAudio(scheduleId) {
+    if (!scheduleId) throw new Error('缺少進度編號');
+    const Store = window.ReciteStore;
+    const settings = Store.getSettings();
+    const prog = Store.getProgress(scheduleId);
+    const oldFileId = prog.audio_file_id || '';
+    const gasUrl = (settings.gasUrl || '').trim();
+
+    if (state.scheduleId === scheduleId) {
+      stop();
+    }
+
+    if (gasUrl) {
+      const res = await fetch(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'delete_audio',
+          token: (settings.apiToken || '').trim(),
+          schedule_id: scheduleId
+        })
+      });
+      if (!res.ok) throw new Error(`刪除雲端音檔失敗（HTTP ${res.status}）`);
+      const data = await res.json();
+      if (!data || data.ok === false) {
+        throw new Error((data && data.error) || '刪除雲端音檔失敗');
+      }
+      if (!data.deleted) {
+        throw new Error('GAS 尚未更新至 v2.10，請先更新部署 Code.gs 後再刪除雲端音檔');
+      }
+    }
+
+    if (oldFileId) {
+      await deleteBlobFromCache(oldFileId);
+    }
+    Store.clearAudioInfo(scheduleId);
+    return { ok: true, deletedFileId: oldFileId };
+  }
+
   async function playTimes(scheduleId, fileId, repeatCount = 1, options = {}) {
     if (!fileId) throw new Error('此進度尚未綁定音檔');
     clearLoopTimer();
@@ -778,6 +820,7 @@ window.ReciteAudio = (() => {
 
   return {
     uploadAudio,
+    deleteAudio,
     generateTtsAudio,
     playTimes,
     togglePause,
