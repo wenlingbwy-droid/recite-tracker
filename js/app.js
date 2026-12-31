@@ -10,7 +10,7 @@
   const DataXXBJ = window.ReciteDataXXBJ;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.8.2';
+  const APP_VERSION = 'v2.8.3';
 
   const ICON_PLAY_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
   const ICON_PAUSE_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -1472,31 +1472,40 @@
         : (hasLocalToken ? '本機已填（尚未啟用）' : '未設定');
     }
 
-    // 善行日誌：只顯示「是否已設定」狀態，絕不回填善行 GAS ID 明文
+    // 善行日誌：只顯示「是否已設定」狀態，絕不回填善行 GAS ID 與密碼明文
     const gdGasInput = $('setting-good-deeds-gas');
+    const gdTokenInput = $('setting-good-deeds-token');
     const gdNameInput = $('setting-good-deeds-name');
     const gdDateInput = $('setting-good-deeds-date');
     const gdBadge = $('good-deeds-status-badge');
     if (gdGasInput) {
       gdGasInput.placeholder = secrets.hasGoodDeedsGasId
-        ? '已設定於雲端 ✓（欲更換請重新輸入）'
-        : '善行 GAS 部署 ID 或 https://script.google.com/macros/s/.../exec';
+        ? '已設定於雲端 ✓（欲更換請重新輸入純 GAS ID）'
+        : '善行 GAS 部署作業 ID（例：AKfycb...，僅填 ID）';
+    }
+    if (gdTokenInput) {
+      gdTokenInput.placeholder = secrets.hasGoodDeedsToken
+        ? '善行密碼已設定於雲端 ✓（欲更換請重新輸入）'
+        : '善行日誌存取密碼（對應善行 GAS 的 API_SECRET）';
     }
     if (gdNameInput) gdNameInput.value = settings.goodDeedsDeedName || '背書';
     if (gdDateInput && !gdDateInput.value) gdDateInput.value = Store.getLocalDateStr();
     if (gdBadge) {
       const hasGd = Boolean(secrets.hasGoodDeedsGasId);
+      const hasGdToken = Boolean(secrets.hasGoodDeedsToken);
       const pendingCount = Array.isArray(settings.goodDeedsPendingDates) ? settings.goodDeedsPendingDates.length : 0;
       const syncedDates = Array.isArray(settings.goodDeedsSyncedDates) ? settings.goodDeedsSyncedDates : [];
       const todayKey = Store.getLocalDateStr();
-      const checkedToday = hasGd && (syncedDates.includes(todayKey) || settings.goodDeedsLastCheckedDate === todayKey);
+      const checkedToday = hasGd && hasGdToken && (syncedDates.includes(todayKey) || settings.goodDeedsLastCheckedDate === todayKey);
       gdBadge.textContent = !hasGd
         ? '未設定'
-        : pendingCount > 0
-          ? `已設定・待補送 ${pendingCount} 天`
-          : checkedToday
-            ? '已設定・今日已打勾 ✓'
-            : '已設定 ✓';
+        : !hasGdToken
+          ? '待補善行密碼'
+          : pendingCount > 0
+            ? `已設定・待補送 ${pendingCount} 天`
+            : checkedToday
+              ? '已設定・今日已打勾 ✓'
+              : '已設定 ✓';
     }
 
     // 音檔雲端路徑：只顯示「是否已自訂」狀態，絕不回填資料夾 ID 明文
@@ -2457,24 +2466,43 @@
       Store.updateSettings({ haptic: e.target.checked });
     });
 
-    // 連動善行日誌自動打卡設定（善行 GAS ID 僅存 GAS ScriptProperties，不留前端明文）
+    // 連動善行日誌自動打卡設定（善行 GAS ID 與密碼皆僅存 GAS ScriptProperties，不留前端明文）
+    const isStrictGasId = (raw) => /^[A-Za-z0-9_-]{20,120}$/.test(String(raw || '').trim());
+
+    const collectGoodDeedsSecretsPatch = () => {
+      const gasId = ($('setting-good-deeds-gas').value || '').trim();
+      const gdToken = ($('setting-good-deeds-token')?.value || '').trim();
+      if (gasId && !isStrictGasId(gasId)) {
+        return { error: '善行 GAS 請只輸入部署作業 ID（例如 AKfycb...），請勿貼入網址' };
+      }
+      const patch = {};
+      if (gasId) patch.goodDeedsGasId = gasId;
+      if (gdToken) patch.goodDeedsToken = gdToken;
+      return { patch };
+    };
+
     const btnSaveGoodDeeds = $('btn-save-good-deeds');
     if (btnSaveGoodDeeds) {
       btnSaveGoodDeeds.addEventListener('click', async () => {
-        const gasId = ($('setting-good-deeds-gas').value || '').trim();
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
+        const { patch, error } = collectGoodDeedsSecretsPatch();
+        if (error) {
+          showToast(error);
+          return;
+        }
         Store.updateSettings({ goodDeedsDeedName: deedName }, { syncToCloud: true });
 
-        if (!gasId) {
+        if (Object.keys(patch).length === 0) {
           renderSettingsView();
           showToast(`已更新對應善行名稱為「${deedName}」✓`);
           return;
         }
         btnSaveGoodDeeds.disabled = true;
         try {
-          const res = await Store.updateCloudSecrets({ goodDeedsGasId: gasId });
+          const res = await Store.updateCloudSecrets(patch);
           if (res.ok) {
             $('setting-good-deeds-gas').value = '';
+            if ($('setting-good-deeds-token')) $('setting-good-deeds-token').value = '';
             renderSettingsView();
             showToast(`已安全儲存善行連動設定！之後背書將自動幫「${deedName}」打勾 ✓`);
           } else {
@@ -2489,12 +2517,13 @@
     const btnClearGoodDeeds = $('btn-clear-good-deeds');
     if (btnClearGoodDeeds) {
       btnClearGoodDeeds.addEventListener('click', async () => {
-        if (!window.confirm('確定要清除雲端儲存的善行日誌連動設定嗎？')) return;
+        if (!window.confirm('確定要清除雲端儲存的善行日誌連動設定與密碼嗎？')) return;
         btnClearGoodDeeds.disabled = true;
         try {
-          const res = await Store.updateCloudSecrets({ goodDeedsGasId: '' });
+          const res = await Store.updateCloudSecrets({ goodDeedsGasId: '', goodDeedsToken: '' });
           if (res.ok) {
             $('setting-good-deeds-gas').value = '';
+            if ($('setting-good-deeds-token')) $('setting-good-deeds-token').value = '';
             renderSettingsView();
             showToast('已清除善行日誌連動');
           } else {
@@ -2509,24 +2538,29 @@
     const btnTestGoodDeeds = $('btn-test-good-deeds');
     if (btnTestGoodDeeds) {
       btnTestGoodDeeds.addEventListener('click', async () => {
-        const gasId = ($('setting-good-deeds-gas').value || '').trim();
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
         const targetDate = ($('setting-good-deeds-date')?.value || '').trim() || Store.getLocalDateStr();
+        const { patch, error } = collectGoodDeedsSecretsPatch();
+        if (error) {
+          showToast(error);
+          return;
+        }
         Store.updateSettings({ goodDeedsDeedName: deedName }, { syncToCloud: true });
 
         btnTestGoodDeeds.disabled = true;
         btnTestGoodDeeds.textContent = '連線打卡中…';
         try {
-          if (gasId) {
-            const saveRes = await Store.updateCloudSecrets({ goodDeedsGasId: gasId });
+          if (Object.keys(patch).length > 0) {
+            const saveRes = await Store.updateCloudSecrets(patch);
             if (!saveRes.ok) {
-              showToast(`儲存善行 GAS ID 失敗：${saveRes.error}`);
+              showToast(`儲存善行連動設定失敗：${saveRes.error}`);
               return;
             }
             $('setting-good-deeds-gas').value = '';
+            if ($('setting-good-deeds-token')) $('setting-good-deeds-token').value = '';
           }
           if (!Store.getCloudSecretsStatus().hasGoodDeedsGasId) {
-            showToast('請先填入善行日誌的 GAS 部署 ID 或網址');
+            showToast('請先填入善行日誌的 GAS 部署作業 ID');
             return;
           }
           const res = await Store.notifyGoodDeedsCheckin({ dateStr: targetDate, force: true });
@@ -2546,23 +2580,28 @@
     const btnSyncRecentGoodDeeds = $('btn-sync-recent-good-deeds');
     if (btnSyncRecentGoodDeeds) {
       btnSyncRecentGoodDeeds.addEventListener('click', async () => {
-        const gasId = ($('setting-good-deeds-gas').value || '').trim();
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
+        const { patch, error } = collectGoodDeedsSecretsPatch();
+        if (error) {
+          showToast(error);
+          return;
+        }
         Store.updateSettings({ goodDeedsDeedName: deedName }, { syncToCloud: true });
 
         btnSyncRecentGoodDeeds.disabled = true;
         btnSyncRecentGoodDeeds.textContent = '補同步中…';
         try {
-          if (gasId) {
-            const saveRes = await Store.updateCloudSecrets({ goodDeedsGasId: gasId });
+          if (Object.keys(patch).length > 0) {
+            const saveRes = await Store.updateCloudSecrets(patch);
             if (!saveRes.ok) {
-              showToast(`儲存善行 GAS ID 失敗：${saveRes.error}`);
+              showToast(`儲存善行連動設定失敗：${saveRes.error}`);
               return;
             }
             $('setting-good-deeds-gas').value = '';
+            if ($('setting-good-deeds-token')) $('setting-good-deeds-token').value = '';
           }
           if (!Store.getCloudSecretsStatus().hasGoodDeedsGasId) {
-            showToast('請先填入善行日誌的 GAS 部署 ID 或網址');
+            showToast('請先填入善行日誌的 GAS 部署作業 ID');
             return;
           }
           const res = await Store.syncRecentLogsToGoodDeeds(31);

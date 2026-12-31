@@ -29,9 +29,10 @@ const PROP_API_TOKEN = 'API_TOKEN';
 const PROP_GEMINI_KEY = 'GEMINI_API_KEY';
 const PROP_AUDIO_FOLDER = 'AUDIO_DRIVE_FOLDER';
 const PROP_GOOD_DEEDS_ID = 'GOOD_DEEDS_GAS_ID';
+const PROP_GOOD_DEEDS_TOKEN = 'GOOD_DEEDS_API_TOKEN';
 
 // 舊版若曾寫在 Settings 工作表的敏感鍵，首次同步會自動搬移至 ScriptProperties 並從工作表移除
-const SENSITIVE_SETTING_KEYS = ['geminiApiKey', 'audioDriveFolder', 'goodDeedsGasId'];
+const SENSITIVE_SETTING_KEYS = ['geminiApiKey', 'audioDriveFolder', 'goodDeedsGasId', 'goodDeedsToken'];
 
 const SCHEDULE_HEADERS = [
   'id', 'book', 'section', 'target_date', 'type', 'content',
@@ -301,12 +302,13 @@ function handlePull_() {
     hasApiToken: Boolean(String(props.getProperty(PROP_API_TOKEN) || '').trim()),
     hasGeminiApiKey: Boolean(String(props.getProperty(PROP_GEMINI_KEY) || '').trim()),
     hasAudioDriveFolder: Boolean(String(props.getProperty(PROP_AUDIO_FOLDER) || '').trim()),
-    hasGoodDeedsGasId: Boolean(String(props.getProperty(PROP_GOOD_DEEDS_ID) || '').trim())
+    hasGoodDeedsGasId: Boolean(String(props.getProperty(PROP_GOOD_DEEDS_ID) || '').trim()),
+    hasGoodDeedsToken: Boolean(String(props.getProperty(PROP_GOOD_DEEDS_TOKEN) || '').trim())
   };
 
   return jsonResponse_({
     ok: true,
-    version: '2.6',
+    version: '2.7',
     schedules,
     logs: logs.slice(-2000),
     books,
@@ -459,6 +461,7 @@ function handleUpdateSecrets_(payload) {
   applySecret_('geminiApiKey', PROP_GEMINI_KEY);
   applySecret_('audioDriveFolder', PROP_AUDIO_FOLDER);
   applySecret_('goodDeedsGasId', PROP_GOOD_DEEDS_ID, (v) => Boolean(normalizeGoodDeedsGasUrl_(v)));
+  applySecret_('goodDeedsToken', PROP_GOOD_DEEDS_TOKEN);
 
   return jsonResponse_({
     ok: true,
@@ -466,16 +469,19 @@ function handleUpdateSecrets_(payload) {
       hasApiToken: Boolean(String(props.getProperty(PROP_API_TOKEN) || '').trim()),
       hasGeminiApiKey: Boolean(String(props.getProperty(PROP_GEMINI_KEY) || '').trim()),
       hasAudioDriveFolder: Boolean(String(props.getProperty(PROP_AUDIO_FOLDER) || '').trim()),
-      hasGoodDeedsGasId: Boolean(String(props.getProperty(PROP_GOOD_DEEDS_ID) || '').trim())
+      hasGoodDeedsGasId: Boolean(String(props.getProperty(PROP_GOOD_DEEDS_ID) || '').trim()),
+      hasGoodDeedsToken: Boolean(String(props.getProperty(PROP_GOOD_DEEDS_TOKEN) || '').trim())
     }
   });
 }
 
 /**
- * 由 GAS 後端代為呼叫「善行日誌」GAS（前端不需持有善行 GAS ID）
+ * 由 GAS 後端代為呼叫「善行日誌」GAS（POST + 存取密碼 API_SECRET，前端完全不持有善行 GAS ID 或密碼）
  */
 function handleGoodDeedsCheckin_(payload) {
-  const rawGd = String(getScriptProps_().getProperty(PROP_GOOD_DEEDS_ID) || '').trim();
+  const props = getScriptProps_();
+  const rawGd = String(props.getProperty(PROP_GOOD_DEEDS_ID) || '').trim();
+  const gdToken = String(props.getProperty(PROP_GOOD_DEEDS_TOKEN) || '').trim();
   const url = normalizeGoodDeedsGasUrl_(rawGd);
   if (!url) {
     return jsonResponse_({ ok: false, skipped: true, error: '尚未設定善行日誌 GAS ID' });
@@ -492,6 +498,7 @@ function handleGoodDeedsCheckin_(payload) {
     contentType: 'text/plain;charset=utf-8',
     payload: JSON.stringify({
       action: 'external_checkin',
+      token: gdToken,
       source: 'recite-tracker',
       date: dateStr,
       deed_name: deedName,

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=2.8.2" />
+  <link rel="stylesheet" href="./css/style.css?v=2.8.3" />
 </head>
 <body>
   <div class="app-shell">
@@ -664,9 +664,12 @@
                   <h2 class="card-title">連動「善行日誌」自動打卡</h2>
                   <span class="badge badge-subtle" id="good-deeds-status-badge">未設定</span>
                 </div>
-                <p class="helper-text">填入善行日誌的 <strong>GAS 部署 ID</strong> 或 <code>/exec</code> 網址後，將安全存於主 GAS 伺服器端（前端僅顯示是否已設定，不回傳明文）；每次背書會由後端代轉帶入對應日期自動打勾。</p>
+                <p class="helper-text">填入善行日誌的 <strong>GAS 部署作業 ID（僅填 ID）</strong> 與 <strong>善行存取密碼（API_SECRET）</strong>，兩者皆僅安全存於主 GAS 伺服器端（不留前端明文）；每次背書由後端以 POST 帶入日期與密碼自動打勾。</p>
                 <div class="gas-input-group">
-                  <input type="password" id="setting-good-deeds-gas" class="text-input" placeholder="善行 GAS 部署 ID 或 https://script.google.com/macros/s/.../exec" autocomplete="off" />
+                  <input type="password" id="setting-good-deeds-gas" class="text-input" placeholder="善行 GAS 部署作業 ID（例：AKfycb...，僅填 ID）" autocomplete="off" />
+                </div>
+                <div class="gas-input-group" style="margin-top:8px;">
+                  <input type="password" id="setting-good-deeds-token" class="text-input" placeholder="善行日誌存取密碼（對應善行 GAS 的 API_SECRET）" autocomplete="off" />
                 </div>
                 <div class="form-row-2" style="margin-top:8px;">
                   <input type="text" id="setting-good-deeds-name" class="text-input" placeholder="對應善行名稱（預設：背書）" value="背書" maxlength="30" aria-label="對應善行名稱" />
@@ -821,13 +824,13 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=2.8.2"></script>
-  <script src="./js/data_rxl.js?v=2.8.2"></script>
-  <script src="./js/data_xxbj.js?v=2.8.2"></script>
-  <script src="./js/data_chants.js?v=2.8.2"></script>
-  <script src="./js/mask.js?v=2.8.2"></script>
-  <script src="./js/store.js?v=2.8.2"></script>
-  <script src="./js/audio.js?v=2.8.2"></script>
-  <script src="./js/app.js?v=2.8.2"></script>
+  <script src="./js/data.js?v=2.8.3"></script>
+  <script src="./js/data_rxl.js?v=2.8.3"></script>
+  <script src="./js/data_xxbj.js?v=2.8.3"></script>
+  <script src="./js/data_chants.js?v=2.8.3"></script>
+  <script src="./js/mask.js?v=2.8.3"></script>
+  <script src="./js/store.js?v=2.8.3"></script>
+  <script src="./js/audio.js?v=2.8.3"></script>
+  <script src="./js/app.js?v=2.8.3"></script>
 </body>
 </html>

@@ -298,7 +298,8 @@ window.ReciteStore = (() => {
       hasApiToken: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasApiToken),
       hasGeminiApiKey: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasGeminiApiKey),
       hasAudioDriveFolder: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasAudioDriveFolder),
-      hasGoodDeedsGasId: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasGoodDeedsGasId)
+      hasGoodDeedsGasId: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasGoodDeedsGasId),
+      hasGoodDeedsToken: Boolean(state.cloudSecretsStatus && state.cloudSecretsStatus.hasGoodDeedsToken)
     };
   }
 
@@ -308,7 +309,8 @@ window.ReciteStore = (() => {
       hasApiToken: Boolean(statusObj.hasApiToken),
       hasGeminiApiKey: Boolean(statusObj.hasGeminiApiKey),
       hasAudioDriveFolder: Boolean(statusObj.hasAudioDriveFolder),
-      hasGoodDeedsGasId: Boolean(statusObj.hasGoodDeedsGasId)
+      hasGoodDeedsGasId: Boolean(statusObj.hasGoodDeedsGasId),
+      hasGoodDeedsToken: Boolean(statusObj.hasGoodDeedsToken)
     };
   }
 
