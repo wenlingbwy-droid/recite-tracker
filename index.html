@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=2.8.3" />
+  <link rel="stylesheet" href="./css/style.css?v=2.9" />
 </head>
 <body>
   <div class="app-shell">
@@ -664,7 +664,7 @@
                   <h2 class="card-title">連動「善行日誌」自動打卡</h2>
                   <span class="badge badge-subtle" id="good-deeds-status-badge">未設定</span>
                 </div>
-                <p class="helper-text">填入善行日誌的 <strong>GAS 部署作業 ID（僅填 ID）</strong> 與 <strong>善行存取密碼（API_SECRET）</strong>，兩者皆僅安全存於主 GAS 伺服器端（不留前端明文）；每次背書由後端以 POST 帶入日期與密碼自動打勾。</p>
+                <p class="helper-text">填入善行日誌的 <strong>GAS 部署作業 ID（僅填 ID）</strong> 與 <strong>善行存取密碼（API_SECRET）</strong>，每次背書自動打勾「背書」，誦《三十五佛懺》時亦同步打勾對應善行。善行連動採完全隔離設計，<strong>即使善行打卡失敗也絕不影響背書打卡紀錄</strong>。</p>
                 <div class="gas-input-group">
                   <input type="password" id="setting-good-deeds-gas" class="text-input" placeholder="善行 GAS 部署作業 ID（例：AKfycb...，僅填 ID）" autocomplete="off" />
                 </div>
@@ -672,14 +672,27 @@
                   <input type="password" id="setting-good-deeds-token" class="text-input" placeholder="善行日誌存取密碼（對應善行 GAS 的 API_SECRET）" autocomplete="off" />
                 </div>
                 <div class="form-row-2" style="margin-top:8px;">
-                  <input type="text" id="setting-good-deeds-name" class="text-input" placeholder="對應善行名稱（預設：背書）" value="背書" maxlength="30" aria-label="對應善行名稱" />
+                  <div class="form-field">
+                    <label for="setting-good-deeds-name">背書善行名稱</label>
+                    <input type="text" id="setting-good-deeds-name" class="text-input" placeholder="預設：背書" value="背書" maxlength="30" />
+                  </div>
+                  <div class="form-field">
+                    <label for="setting-good-deeds-35-name">三十五佛善行名稱（留空不連動）</label>
+                    <input type="text" id="setting-good-deeds-35-name" class="text-input" placeholder="預設：三十五佛懺" value="三十五佛懺" maxlength="30" />
+                  </div>
+                </div>
+                <div class="form-row-2" style="margin-top:8px;">
                   <input type="date" id="setting-good-deeds-date" class="text-input" aria-label="指定補打日期" />
+                  <select id="setting-good-deeds-test-type" class="setting-select" aria-label="指定日期打勾項目">
+                    <option value="recite">指定打勾：背書</option>
+                    <option value="chant35">指定打勾：三十五佛懺</option>
+                  </select>
                 </div>
                 <div class="btn-row" style="margin-top:10px;">
                   <button class="btn btn-primary btn-sm" id="btn-save-good-deeds" type="button">儲存連動設定</button>
                   <button class="btn btn-outline btn-sm" id="btn-clear-good-deeds" type="button">清除連動</button>
                   <button class="btn btn-outline btn-sm" id="btn-test-good-deeds" type="button">指定日期打勾</button>
-                  <button class="btn btn-outline btn-sm" id="btn-sync-recent-good-deeds" type="button">補同步近期背書日</button>
+                  <button class="btn btn-outline btn-sm" id="btn-sync-recent-good-deeds" type="button">補同步近期紀錄</button>
                 </div>
               </div>
 
@@ -754,7 +767,7 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">系統資訊</h2>
-                  <span class="badge badge-accent" id="setting-version-badge">v2.8.2</span>
+                  <span class="badge badge-accent" id="setting-version-badge">v2.9</span>
                 </div>
                 <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
                 <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
@@ -824,13 +837,13 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=2.8.3"></script>
-  <script src="./js/data_rxl.js?v=2.8.3"></script>
-  <script src="./js/data_xxbj.js?v=2.8.3"></script>
-  <script src="./js/data_chants.js?v=2.8.3"></script>
-  <script src="./js/mask.js?v=2.8.3"></script>
-  <script src="./js/store.js?v=2.8.3"></script>
-  <script src="./js/audio.js?v=2.8.3"></script>
-  <script src="./js/app.js?v=2.8.3"></script>
+  <script src="./js/data.js?v=2.9"></script>
+  <script src="./js/data_rxl.js?v=2.9"></script>
+  <script src="./js/data_xxbj.js?v=2.9"></script>
+  <script src="./js/data_chants.js?v=2.9"></script>
+  <script src="./js/mask.js?v=2.9"></script>
+  <script src="./js/store.js?v=2.9"></script>
+  <script src="./js/audio.js?v=2.9"></script>
+  <script src="./js/app.js?v=2.9"></script>
 </body>
 </html>

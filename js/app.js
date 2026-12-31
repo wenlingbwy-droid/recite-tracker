@@ -10,7 +10,7 @@
   const DataXXBJ = window.ReciteDataXXBJ;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.8.3';
+  const APP_VERSION = 'v2.9';
 
   const ICON_PLAY_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
   const ICON_PAUSE_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -1476,6 +1476,7 @@
     const gdGasInput = $('setting-good-deeds-gas');
     const gdTokenInput = $('setting-good-deeds-token');
     const gdNameInput = $('setting-good-deeds-name');
+    const gd35NameInput = $('setting-good-deeds-35-name');
     const gdDateInput = $('setting-good-deeds-date');
     const gdBadge = $('good-deeds-status-badge');
     if (gdGasInput) {
@@ -1489,11 +1490,16 @@
         : '善行日誌存取密碼（對應善行 GAS 的 API_SECRET）';
     }
     if (gdNameInput) gdNameInput.value = settings.goodDeedsDeedName || '背書';
+    if (gd35NameInput) {
+      gd35NameInput.value = settings.goodDeedsChant35Name === undefined ? '三十五佛懺' : (settings.goodDeedsChant35Name || '');
+    }
     if (gdDateInput && !gdDateInput.value) gdDateInput.value = Store.getLocalDateStr();
     if (gdBadge) {
       const hasGd = Boolean(secrets.hasGoodDeedsGasId);
       const hasGdToken = Boolean(secrets.hasGoodDeedsToken);
-      const pendingCount = Array.isArray(settings.goodDeedsPendingDates) ? settings.goodDeedsPendingDates.length : 0;
+      const pendingCount = Array.isArray(settings.goodDeedsPendingEntries)
+        ? settings.goodDeedsPendingEntries.length
+        : (Array.isArray(settings.goodDeedsPendingDates) ? settings.goodDeedsPendingDates.length : 0);
       const syncedDates = Array.isArray(settings.goodDeedsSyncedDates) ? settings.goodDeedsSyncedDates : [];
       const todayKey = Store.getLocalDateStr();
       const checkedToday = hasGd && hasGdToken && (syncedDates.includes(todayKey) || settings.goodDeedsLastCheckedDate === todayKey);
@@ -1502,7 +1508,7 @@
         : !hasGdToken
           ? '待補善行密碼'
           : pendingCount > 0
-            ? `已設定・待補送 ${pendingCount} 天`
+            ? `已設定・待補送 ${pendingCount} 筆`
             : checkedToday
               ? '已設定・今日已打勾 ✓'
               : '已設定 ✓';
@@ -2485,16 +2491,21 @@
     if (btnSaveGoodDeeds) {
       btnSaveGoodDeeds.addEventListener('click', async () => {
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
+        const chant35Name = ($('setting-good-deeds-35-name')?.value || '').trim();
         const { patch, error } = collectGoodDeedsSecretsPatch();
         if (error) {
           showToast(error);
           return;
         }
-        Store.updateSettings({ goodDeedsDeedName: deedName }, { syncToCloud: true });
+        Store.updateSettings(
+          { goodDeedsDeedName: deedName, goodDeedsChant35Name: chant35Name },
+          { syncToCloud: true }
+        );
 
+        const summaryDesc = chant35Name ? `「${deedName}」與「${chant35Name}」` : `「${deedName}」`;
         if (Object.keys(patch).length === 0) {
           renderSettingsView();
-          showToast(`已更新對應善行名稱為「${deedName}」✓`);
+          showToast(`已更新對應善行名稱：${summaryDesc} ✓`);
           return;
         }
         btnSaveGoodDeeds.disabled = true;
@@ -2504,7 +2515,7 @@
             $('setting-good-deeds-gas').value = '';
             if ($('setting-good-deeds-token')) $('setting-good-deeds-token').value = '';
             renderSettingsView();
-            showToast(`已安全儲存善行連動設定！之後背書將自動幫「${deedName}」打勾 ✓`);
+            showToast(`已安全儲存善行連動設定！之後將自動幫${summaryDesc}打勾 ✓`);
           } else {
             showToast(`儲存失敗：${res.error}`);
           }
@@ -2539,13 +2550,23 @@
     if (btnTestGoodDeeds) {
       btnTestGoodDeeds.addEventListener('click', async () => {
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
+        const chant35Name = ($('setting-good-deeds-35-name')?.value || '').trim();
+        const testType = $('setting-good-deeds-test-type')?.value || 'recite';
+        const targetDeed = testType === 'chant35' ? chant35Name : deedName;
         const targetDate = ($('setting-good-deeds-date')?.value || '').trim() || Store.getLocalDateStr();
         const { patch, error } = collectGoodDeedsSecretsPatch();
         if (error) {
           showToast(error);
           return;
         }
-        Store.updateSettings({ goodDeedsDeedName: deedName }, { syncToCloud: true });
+        Store.updateSettings(
+          { goodDeedsDeedName: deedName, goodDeedsChant35Name: chant35Name },
+          { syncToCloud: true }
+        );
+        if (!targetDeed) {
+          showToast('請先填入三十五佛善行名稱');
+          return;
+        }
 
         btnTestGoodDeeds.disabled = true;
         btnTestGoodDeeds.textContent = '連線打卡中…';
@@ -2563,7 +2584,7 @@
             showToast('請先填入善行日誌的 GAS 部署作業 ID');
             return;
           }
-          const res = await Store.notifyGoodDeedsCheckin({ dateStr: targetDate, force: true });
+          const res = await Store.notifyGoodDeedsCheckin({ dateStr: targetDate, deedName: targetDeed, force: true });
           renderSettingsView();
           if (res.ok) {
             showToast(`已幫 ${res.date} 的善行「${res.deedName}」打勾 ✓`);
@@ -2581,12 +2602,16 @@
     if (btnSyncRecentGoodDeeds) {
       btnSyncRecentGoodDeeds.addEventListener('click', async () => {
         const deedName = ($('setting-good-deeds-name').value || '').trim() || '背書';
+        const chant35Name = ($('setting-good-deeds-35-name')?.value || '').trim();
         const { patch, error } = collectGoodDeedsSecretsPatch();
         if (error) {
           showToast(error);
           return;
         }
-        Store.updateSettings({ goodDeedsDeedName: deedName }, { syncToCloud: true });
+        Store.updateSettings(
+          { goodDeedsDeedName: deedName, goodDeedsChant35Name: chant35Name },
+          { syncToCloud: true }
+        );
 
         btnSyncRecentGoodDeeds.disabled = true;
         btnSyncRecentGoodDeeds.textContent = '補同步中…';
@@ -2607,13 +2632,13 @@
           const res = await Store.syncRecentLogsToGoodDeeds(31);
           renderSettingsView();
           if (res.ok) {
-            showToast(res.syncedCount > 0 ? `已補同步 ${res.syncedCount} 天的背書打卡至善行日誌 ✓` : (res.message || '近期背書日期皆已同步 ✓'));
+            showToast(res.syncedCount > 0 ? `已補同步 ${res.syncedCount} 筆善行打卡（含背書／三十五佛）✓` : (res.message || '近期紀錄皆已同步 ✓'));
           } else {
-            showToast(`補同步中斷：${res.error}`);
+            showToast(res.syncedCount > 0 ? `已補同步 ${res.syncedCount} 筆，部分失敗：${res.error}` : `補同步失敗：${res.error}`);
           }
         } finally {
           btnSyncRecentGoodDeeds.disabled = false;
-          btnSyncRecentGoodDeeds.textContent = '補同步近期背書日';
+          btnSyncRecentGoodDeeds.textContent = '補同步近期紀錄';
         }
       });
     }

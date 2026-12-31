@@ -47,7 +47,8 @@ window.ReciteStore = (() => {
         hasApiToken: false,
         hasGeminiApiKey: false,
         hasAudioDriveFolder: false,
-        hasGoodDeedsGasId: false
+        hasGoodDeedsGasId: false,
+        hasGoodDeedsToken: false
       },
       settings: {
         theme: 'light',
@@ -59,9 +60,12 @@ window.ReciteStore = (() => {
         ttsVoice: 'Kore',
         ttsModel: 'gemini-2.5-flash-preview-tts',
         goodDeedsDeedName: '背書',
+        goodDeedsChant35Name: '三十五佛懺',
         goodDeedsLastCheckedDate: '',
         goodDeedsPendingDates: [],
         goodDeedsSyncedDates: [],
+        goodDeedsPendingEntries: [],
+        goodDeedsSyncedEntries: [],
         activeBook: 'gl',
         startBook: 'last'
       }
@@ -330,7 +334,8 @@ window.ReciteStore = (() => {
       defaultTargetReps: Number(state.settings.defaultTargetReps || 10),
       ttsVoice: String(state.settings.ttsVoice || 'Kore').trim(),
       ttsModel: String(state.settings.ttsModel || 'gemini-2.5-flash-preview-tts').trim(),
-      goodDeedsDeedName: String(state.settings.goodDeedsDeedName || '背書').trim() || '背書'
+      goodDeedsDeedName: String(state.settings.goodDeedsDeedName || '背書').trim() || '背書',
+      goodDeedsChant35Name: String(state.settings.goodDeedsChant35Name === undefined ? '三十五佛懺' : state.settings.goodDeedsChant35Name).trim()
     };
   }
 
@@ -376,7 +381,57 @@ window.ReciteStore = (() => {
     return Boolean(isValidGasUrl(state.settings.gasUrl) && getCloudSecretsStatus().hasGoodDeedsGasId);
   }
 
+  function isChant35Schedule(scheduleOrId) {
+    if (!scheduleOrId) return false;
+    if (typeof scheduleOrId === 'string') {
+      const s = scheduleOrId.trim();
+      if (s === 'CHANT-02' || s.includes('三十五佛') || s.includes('35佛')) return true;
+      const sched = getScheduleById(s);
+      return sched ? isChant35Schedule(sched) : false;
+    }
+    const id = String(scheduleOrId.id || scheduleOrId.schedule_id || '').trim();
+    if (id === 'CHANT-02') return true;
+    const text = `${scheduleOrId.section || ''} ${scheduleOrId.shortTitle || ''} ${scheduleOrId.label || ''} ${scheduleOrId.book || ''}`;
+    return /三十五佛|35佛/.test(text);
+  }
+
+  function getGoodDeedsPrimaryName() {
+    return String(state.settings.goodDeedsDeedName || '背書').trim() || '背書';
+  }
+
+  function getGoodDeedsChant35Name() {
+    if (state.settings.goodDeedsChant35Name === undefined) return '三十五佛懺';
+    return String(state.settings.goodDeedsChant35Name || '').trim();
+  }
+
+  function getDeedNamesForSchedule(scheduleOrId) {
+    const names = [getGoodDeedsPrimaryName()];
+    if (isChant35Schedule(scheduleOrId)) {
+      const c35 = getGoodDeedsChant35Name();
+      if (c35 && !names.includes(c35)) {
+        names.push(c35);
+      }
+    }
+    return names;
+  }
+
+  function makeGoodDeedEntryKey(dateStr, deedName) {
+    return `${dateStr}::${deedName}`;
+  }
+
+  function parseGoodDeedEntryKey(entryKey) {
+    const idx = String(entryKey || '').indexOf('::');
+    if (idx < 0) {
+      return { dateStr: String(entryKey || '').slice(0, 10), deedName: getGoodDeedsPrimaryName() };
+    }
+    return {
+      dateStr: entryKey.slice(0, idx),
+      deedName: entryKey.slice(idx + 2) || getGoodDeedsPrimaryName()
+    };
+  }
+
   function ensureGoodDeedsArrays() {
+    const primary = getGoodDeedsPrimaryName();
     if (!Array.isArray(state.settings.goodDeedsPendingDates)) {
       state.settings.goodDeedsPendingDates = [];
     }
@@ -385,63 +440,128 @@ window.ReciteStore = (() => {
         ? [state.settings.goodDeedsLastCheckedDate]
         : [];
     }
+    if (!Array.isArray(state.settings.goodDeedsPendingEntries)) {
+      state.settings.goodDeedsPendingEntries = state.settings.goodDeedsPendingDates.map((d) =>
+        makeGoodDeedEntryKey(d, primary)
+      );
+    }
+    if (!Array.isArray(state.settings.goodDeedsSyncedEntries)) {
+      state.settings.goodDeedsSyncedEntries = state.settings.goodDeedsSyncedDates.map((d) =>
+        makeGoodDeedEntryKey(d, primary)
+      );
+    }
   }
 
-  function markGoodDeedsDateSynced(dateStr) {
+  function syncLegacyGoodDeedsDateArrays() {
+    const primary = getGoodDeedsPrimaryName();
+    state.settings.goodDeedsPendingDates = Array.from(
+      new Set(
+        state.settings.goodDeedsPendingEntries
+          .map((k) => parseGoodDeedEntryKey(k))
+          .filter((it) => it.deedName === primary && /^\d{4}-\d{2}-\d{2}$/.test(it.dateStr))
+          .map((it) => it.dateStr)
+      )
+    ).sort();
+    state.settings.goodDeedsSyncedDates = Array.from(
+      new Set(
+        state.settings.goodDeedsSyncedEntries
+          .map((k) => parseGoodDeedEntryKey(k))
+          .filter((it) => it.deedName === primary && /^\d{4}-\d{2}-\d{2}$/.test(it.dateStr))
+          .map((it) => it.dateStr)
+      )
+    ).sort().slice(-90);
+  }
+
+  function markGoodDeedsEntrySynced(dateStr, deedName) {
     ensureGoodDeedsArrays();
-    state.settings.goodDeedsPendingDates = state.settings.goodDeedsPendingDates.filter((d) => d !== dateStr);
-    if (!state.settings.goodDeedsSyncedDates.includes(dateStr)) {
-      state.settings.goodDeedsSyncedDates.push(dateStr);
-      state.settings.goodDeedsSyncedDates.sort();
-      if (state.settings.goodDeedsSyncedDates.length > 90) {
-        state.settings.goodDeedsSyncedDates = state.settings.goodDeedsSyncedDates.slice(-90);
+    const key = makeGoodDeedEntryKey(dateStr, deedName);
+    state.settings.goodDeedsPendingEntries = state.settings.goodDeedsPendingEntries.filter((k) => k !== key);
+    if (!state.settings.goodDeedsSyncedEntries.includes(key)) {
+      state.settings.goodDeedsSyncedEntries.push(key);
+      state.settings.goodDeedsSyncedEntries.sort();
+      if (state.settings.goodDeedsSyncedEntries.length > 240) {
+        state.settings.goodDeedsSyncedEntries = state.settings.goodDeedsSyncedEntries.slice(-240);
       }
     }
-    if (!state.settings.goodDeedsLastCheckedDate || dateStr >= state.settings.goodDeedsLastCheckedDate) {
-      state.settings.goodDeedsLastCheckedDate = dateStr;
+    syncLegacyGoodDeedsDateArrays();
+    if (deedName === getGoodDeedsPrimaryName()) {
+      if (!state.settings.goodDeedsLastCheckedDate || dateStr >= state.settings.goodDeedsLastCheckedDate) {
+        state.settings.goodDeedsLastCheckedDate = dateStr;
+      }
     }
     saveLocal();
   }
 
-  /**
-   * 將指定日期（YYYY-MM-DD）加入待補送佇列並嘗試立即透過主 GAS 後端代轉同步至善行日誌
-   */
-  function queueGoodDeedsCheckin(dateStr = getLocalDateStr()) {
-    const cleanDate = String(dateStr || '').trim().slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return;
-    if (!hasGoodDeedsBackendReady()) return;
-
+  function removeGoodDeedsPendingEntry(dateStr, deedName) {
     ensureGoodDeedsArrays();
-    if (state.settings.goodDeedsSyncedDates.includes(cleanDate)) return;
-    if (!state.settings.goodDeedsPendingDates.includes(cleanDate)) {
-      state.settings.goodDeedsPendingDates.push(cleanDate);
-      state.settings.goodDeedsPendingDates.sort();
-      saveLocal();
-    }
-    flushGoodDeedsQueue();
+    const key = makeGoodDeedEntryKey(dateStr, deedName);
+    state.settings.goodDeedsPendingEntries = state.settings.goodDeedsPendingEntries.filter((k) => k !== key);
+    syncLegacyGoodDeedsDateArrays();
+    saveLocal();
   }
 
   /**
-   * 透過主 GAS 後端代為呼叫「善行日誌」GAS 幫指定日期的「背書」項目打勾（前端不持有善行 GAS ID）
+   * 將指定日期與善行項目加入待補送佇列並嘗試非同步送出（完全故障隔離，絕不拋錯影響背書打卡）
    */
-  async function notifyGoodDeedsCheckin({ dateStr = getLocalDateStr(), force = false } = {}) {
+  function queueGoodDeedsCheckin(dateStr = getLocalDateStr(), deedNameOrList = null) {
+    try {
+      const cleanDate = String(dateStr || '').trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return;
+      if (!hasGoodDeedsBackendReady()) return;
+
+      const rawList = Array.isArray(deedNameOrList)
+        ? deedNameOrList
+        : deedNameOrList
+          ? [deedNameOrList]
+          : [getGoodDeedsPrimaryName()];
+      const deeds = Array.from(new Set(rawList.map((n) => String(n || '').trim()).filter(Boolean)));
+      if (deeds.length === 0) return;
+
+      ensureGoodDeedsArrays();
+      let added = false;
+      deeds.forEach((deedName) => {
+        const key = makeGoodDeedEntryKey(cleanDate, deedName);
+        if (state.settings.goodDeedsSyncedEntries.includes(key)) return;
+        if (!state.settings.goodDeedsPendingEntries.includes(key)) {
+          state.settings.goodDeedsPendingEntries.push(key);
+          added = true;
+        }
+      });
+      if (added) {
+        state.settings.goodDeedsPendingEntries.sort();
+        syncLegacyGoodDeedsDateArrays();
+        saveLocal();
+      }
+      Promise.resolve(flushGoodDeedsQueue()).catch((err) => {
+        console.warn('Good Deeds background flush ignored:', err);
+      });
+    } catch (err) {
+      console.warn('Good Deeds queue ignored error:', err);
+    }
+  }
+
+  /**
+   * 透過主 GAS 後端代為呼叫「善行日誌」GAS 幫指定日期的項目打勾（絕不拋出未捕捉例外）
+   */
+  async function notifyGoodDeedsCheckin({ dateStr = getLocalDateStr(), deedName = null, force = false } = {}) {
     const url = (state.settings.gasUrl || '').trim();
+    const targetDeed = String(deedName || getGoodDeedsPrimaryName()).trim() || getGoodDeedsPrimaryName();
     if (!isValidGasUrl(url)) {
-      return { ok: false, skipped: true, error: '尚未設定有效的 Google Sheets 雲端同步網址' };
+      return { ok: false, skipped: true, isNetworkError: false, error: '尚未設定有效的 Google Sheets 雲端同步網址', deedName: targetDeed };
     }
     if (!getCloudSecretsStatus().hasGoodDeedsGasId) {
-      return { ok: false, skipped: true, error: '尚未設定善行日誌 GAS ID' };
+      return { ok: false, skipped: true, isNetworkError: false, error: '尚未設定善行日誌 GAS ID', deedName: targetDeed };
     }
 
     const cleanDate = String(dateStr || getLocalDateStr()).trim().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
-      return { ok: false, error: '日期格式需為 YYYY-MM-DD' };
+      return { ok: false, isNetworkError: false, error: '日期格式需為 YYYY-MM-DD', deedName: targetDeed };
     }
 
     ensureGoodDeedsArrays();
-    const deedName = String(state.settings.goodDeedsDeedName || '背書').trim() || '背書';
-    if (!force && state.settings.goodDeedsSyncedDates.includes(cleanDate)) {
-      return { ok: true, skipped: true, alreadyChecked: true, date: cleanDate, deedName };
+    const entryKey = makeGoodDeedEntryKey(cleanDate, targetDeed);
+    if (!force && state.settings.goodDeedsSyncedEntries.includes(entryKey)) {
+      return { ok: true, skipped: true, alreadyChecked: true, date: cleanDate, deedName: targetDeed };
     }
 
     try {
@@ -452,53 +572,75 @@ window.ReciteStore = (() => {
           action: 'good_deeds_checkin',
           token: (state.settings.apiToken || '').trim(),
           date: cleanDate,
-          deed_name: deedName
+          deed_name: targetDeed
         })
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status}`);
+        err.isNetworkError = res.status >= 500 || res.status === 429;
+        throw err;
+      }
       const json = await res.json();
       if (!json || !json.ok) {
-        throw new Error((json && json.error) || '善行系統回應失敗');
+        const err = new Error((json && json.error) || '善行系統回應失敗');
+        err.isNetworkError = false;
+        throw err;
       }
-      markGoodDeedsDateSynced(cleanDate);
-      return { ok: true, data: json, date: cleanDate, deedName };
+      markGoodDeedsEntrySynced(cleanDate, targetDeed);
+      return { ok: true, data: json, date: cleanDate, deedName: targetDeed };
     } catch (err) {
-      console.warn('Good Deeds auto-checkin failed:', err);
-      if (!state.settings.goodDeedsPendingDates.includes(cleanDate)) {
-        state.settings.goodDeedsPendingDates.push(cleanDate);
-        state.settings.goodDeedsPendingDates.sort();
-        saveLocal();
+      const isNetworkError = err && typeof err.isNetworkError === 'boolean' ? err.isNetworkError : true;
+      console.warn(`Good Deeds auto-checkin failed (${cleanDate} / ${targetDeed}):`, err);
+      if (isNetworkError) {
+        // 網路／離線問題才保留在佇列中，待恢復連線重試
+        if (!state.settings.goodDeedsPendingEntries.includes(entryKey)) {
+          state.settings.goodDeedsPendingEntries.push(entryKey);
+          state.settings.goodDeedsPendingEntries.sort();
+          syncLegacyGoodDeedsDateArrays();
+          saveLocal();
+        }
+      } else {
+        // 善行端回應明確業務錯誤（如項目名稱不符）時移出背景佇列，避免卡住其他項目或影響背書流程
+        removeGoodDeedsPendingEntry(cleanDate, targetDeed);
       }
-      return { ok: false, error: err.message, date: cleanDate, deedName };
+      return { ok: false, isNetworkError, error: (err && err.message) || '善行打卡失敗', date: cleanDate, deedName: targetDeed };
     }
   }
 
   /**
-   * 逐日補送所有尚未送出的離線背書日期至善行日誌 GAS
+   * 逐筆補送離線善行打卡佇列（單一項目失敗不阻擋其他項目，且絕不拋錯）
    */
   async function flushGoodDeedsQueue() {
     if (!hasGoodDeedsBackendReady() || isFlushingGoodDeeds) return { ok: false, skipped: true, syncedCount: 0 };
 
     ensureGoodDeedsArrays();
-    const pendingDates = [...state.settings.goodDeedsPendingDates];
-    if (pendingDates.length === 0) return { ok: true, syncedCount: 0 };
+    const pendingEntries = [...state.settings.goodDeedsPendingEntries];
+    if (pendingEntries.length === 0) return { ok: true, syncedCount: 0 };
 
     isFlushingGoodDeeds = true;
     let syncedCount = 0;
     try {
-      for (const d of pendingDates) {
-        const res = await notifyGoodDeedsCheckin({ dateStr: d, force: true });
-        if (res.ok) syncedCount += 1;
-        else break;
+      for (const entryKey of pendingEntries) {
+        const { dateStr, deedName } = parseGoodDeedEntryKey(entryKey);
+        const res = await notifyGoodDeedsCheckin({ dateStr, deedName, force: true });
+        if (res.ok) {
+          syncedCount += 1;
+        } else if (res.isNetworkError) {
+          break; // 仍處於離線／無法連線時停止，保留剩餘項目等下次重試
+        }
+        // 非網路錯誤（例如某善行名稱尚未建立）則略過該筆，繼續送其他善行項目（例如「背書」）
       }
-      return { ok: true, syncedCount, remaining: state.settings.goodDeedsPendingDates.length };
+      return { ok: true, syncedCount, remaining: state.settings.goodDeedsPendingEntries.length };
+    } catch (err) {
+      console.warn('flushGoodDeedsQueue error ignored:', err);
+      return { ok: false, syncedCount, error: err.message };
     } finally {
       isFlushingGoodDeeds = false;
     }
   }
 
   /**
-   * 掃描近 N 天有背書紀錄的日期（含多天離線或補登資料），補同步尚未打勾的日期至善行日誌
+   * 掃描近 N 天有背書紀錄（含三十五佛懺）的日期，逐一補同步尚未打勾的善行項目
    */
   async function syncRecentLogsToGoodDeeds(daysBack = 31) {
     if (!isValidGasUrl(state.settings.gasUrl)) {
@@ -512,29 +654,56 @@ window.ReciteStore = (() => {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - daysBack);
     const cutoffStr = getLocalDateStr(cutoff);
+    const primaryDeed = getGoodDeedsPrimaryName();
+    const chant35Deed = getGoodDeedsChant35Name();
 
-    const dateSet = new Set(state.settings.goodDeedsPendingDates);
+    const entrySet = new Set(state.settings.goodDeedsPendingEntries);
     const dailyMap = getDailyStatsMap();
     Object.keys(dailyMap).forEach((dateStr) => {
-      if (dateStr >= cutoffStr && dailyMap[dateStr].reps > 0) {
-        if (!state.settings.goodDeedsSyncedDates.includes(dateStr)) {
-          dateSet.add(dateStr);
+      if (dateStr < cutoffStr || dailyMap[dateStr].reps <= 0) return;
+      const primaryKey = makeGoodDeedEntryKey(dateStr, primaryDeed);
+      if (!state.settings.goodDeedsSyncedEntries.includes(primaryKey)) {
+        entrySet.add(primaryKey);
+      }
+      if (chant35Deed && chant35Deed !== primaryDeed) {
+        const has35 = (dailyMap[dateStr].logs || []).some(
+          (l) => Number(l.delta || 0) > 0 && isChant35Schedule(l)
+        );
+        if (has35) {
+          const c35Key = makeGoodDeedEntryKey(dateStr, chant35Deed);
+          if (!state.settings.goodDeedsSyncedEntries.includes(c35Key)) {
+            entrySet.add(c35Key);
+          }
         }
       }
     });
 
-    const targetDates = Array.from(dateSet).sort();
-    if (targetDates.length === 0) {
-      return { ok: true, syncedCount: 0, message: `近 ${daysBack} 天的背書日期皆已同步完成` };
+    const targetEntries = Array.from(entrySet).sort();
+    if (targetEntries.length === 0) {
+      return { ok: true, syncedCount: 0, message: `近 ${daysBack} 天的背書與三十五佛紀錄皆已同步完成` };
     }
 
     let syncedCount = 0;
-    for (const d of targetDates) {
-      const res = await notifyGoodDeedsCheckin({ dateStr: d, force: true });
-      if (res.ok) syncedCount += 1;
-      else return { ok: false, syncedCount, error: `${d} 同步失敗：${res.error}` };
+    const failedItems = [];
+    for (const entryKey of targetEntries) {
+      const { dateStr, deedName } = parseGoodDeedEntryKey(entryKey);
+      const res = await notifyGoodDeedsCheckin({ dateStr, deedName, force: true });
+      if (res.ok) {
+        syncedCount += 1;
+      } else {
+        failedItems.push(`${dateStr} ${deedName}（${res.error}）`);
+        if (res.isNetworkError) break;
+      }
     }
-    return { ok: true, syncedCount, dates: targetDates };
+    if (failedItems.length > 0) {
+      return {
+        ok: false,
+        syncedCount,
+        failedCount: failedItems.length,
+        error: failedItems.slice(0, 2).join('；') + (failedItems.length > 2 ? ` 等 ${failedItems.length} 筆` : '')
+      };
+    }
+    return { ok: true, syncedCount, entries: targetEntries };
   }
 
   function setSyncListener(fn) {
@@ -829,6 +998,9 @@ window.ReciteStore = (() => {
         if (data.settings.goodDeedsDeedName !== undefined && String(data.settings.goodDeedsDeedName).trim()) {
           state.settings.goodDeedsDeedName = String(data.settings.goodDeedsDeedName).trim();
         }
+        if (data.settings.goodDeedsChant35Name !== undefined) {
+          state.settings.goodDeedsChant35Name = String(data.settings.goodDeedsChant35Name || '').trim();
+        }
       }
 
       // 接收機密設定的布林狀態（僅知道「有無設定」，前端不持有明文）
@@ -951,8 +1123,12 @@ window.ReciteStore = (() => {
     saveLocal();
     queueCloudSync(scheduleId, logEntry ? logEntry.id : null, null);
     if (actualDelta > 0) {
-      // 只要有背書（無論廣論、入行論、常用隨誦或自訂段落），帶入明確日期加入善行自動打卡佇列
-      queueGoodDeedsCheckin(todayStr);
+      // 善行連動採完全非同步＋故障隔離：無論善行打卡成功或失敗，絕不影響背書打卡與雲端同步
+      try {
+        queueGoodDeedsCheckin(todayStr, getDeedNamesForSchedule(sched));
+      } catch (err) {
+        console.warn('Good Deeds checkin skipped:', err);
+      }
     }
     return { progress: updated, log: logEntry };
   }
@@ -968,7 +1144,11 @@ window.ReciteStore = (() => {
     saveLocal();
     queueCloudSync(scheduleId, null, null);
     if (updated.is_done) {
-      queueGoodDeedsCheckin(getLocalDateStr());
+      try {
+        queueGoodDeedsCheckin(getLocalDateStr(), getDeedNamesForSchedule(scheduleId));
+      } catch (err) {
+        console.warn('Good Deeds checkin skipped:', err);
+      }
     }
     return updated;
   }
