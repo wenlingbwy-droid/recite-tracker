@@ -1557,7 +1557,7 @@ window.ReciteStore = (() => {
   }
 
   /**
-   * 產生「列＝有紀錄的經典、欄＝日期或月份」的交叉統計矩陣（供頁面預覽、CSV 下載與 Google Sheet 產生）
+   * 產生「列＝有紀錄的經典、欄＝日期(1..31)或月份(1月..12月)＋總遍數＋總字數」的交叉統計矩陣
    */
   function getPeriodMatrix(mode, year, monthIndex) {
     const isYear = mode === 'year';
@@ -1566,10 +1566,12 @@ window.ReciteStore = (() => {
       ? `${year}-`
       : `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
 
-    const columns = Array.from({ length: colCount }, (_, i) => (isYear ? `${i + 1}月` : `${i + 1}日`));
-    const rowMap = new Map(); // classicName -> { name, values: number[], total }
+    // 月統計欄位不寫「日」（直接 1, 2, ..., 31）；年統計為 1月, 2月, ..., 12月
+    const columns = Array.from({ length: colCount }, (_, i) => (isYear ? `${i + 1}月` : String(i + 1)));
+    const rowMap = new Map(); // classicName -> { name, values: number[], total, totalChars }
     const colTotals = Array(colCount).fill(0);
     let grandTotal = 0;
+    let grandChars = 0;
 
     (state.logs || []).forEach((log) => {
       const dateStr = log.date || String(log.timestamp || '').slice(0, 10);
@@ -1582,19 +1584,25 @@ window.ReciteStore = (() => {
         : Number(dateStr.slice(8, 10)) - 1;
       if (colIdx < 0 || colIdx >= colCount) return;
 
+      const chars = isDailyAggregatedRow(log)
+        ? Math.max(0, Number(log.chars || 0))
+        : Math.max(0, reps * Number(log.chars || 0));
+
       // 依各部經典獨立成列（含常用隨誦個別經典名稱）
       const bookMeta = resolveBookMeta(log.schedule_id);
       const classicName = String(log.label || bookMeta.label || log.schedule_id || '其他經典').trim();
 
       let entry = rowMap.get(classicName);
       if (!entry) {
-        entry = { name: classicName, values: Array(colCount).fill(0), total: 0 };
+        entry = { name: classicName, values: Array(colCount).fill(0), total: 0, totalChars: 0 };
         rowMap.set(classicName, entry);
       }
       entry.values[colIdx] += reps;
       entry.total += reps;
+      entry.totalChars += chars;
       colTotals[colIdx] += reps;
       grandTotal += reps;
+      grandChars += chars;
     });
 
     const rows = Array.from(rowMap.values())
@@ -1607,6 +1615,7 @@ window.ReciteStore = (() => {
       ? `${year}年 各經典每月誦讀遍數統計`
       : `${year}年${monthIndex + 1}月 各經典每日誦讀遍數統計`;
     const totalColLabel = isYear ? '本年合計' : '本月合計';
+    const charsColLabel = '總字數';
     const totalRowLabel = isYear ? '每月合計' : '每日合計';
 
     return {
@@ -1617,23 +1626,25 @@ window.ReciteStore = (() => {
       title,
       columns,
       totalColLabel,
+      charsColLabel,
       totalRowLabel,
       rows,
       colTotals,
-      grandTotal
+      grandTotal,
+      grandChars
     };
   }
 
   function exportPeriodMatrixCSV(mode, year, monthIndex) {
     const m = getPeriodMatrix(mode, year, monthIndex);
-    const header = ['經典名稱', ...m.columns, m.totalColLabel];
+    const header = ['經典名稱', ...m.columns, m.totalColLabel, m.charsColLabel];
     const lines = [header.map(csvEscape).join(',')];
     m.rows.forEach((r) => {
-      const cells = [r.name, ...r.values.map((v) => (v > 0 ? v : '')), r.total];
+      const cells = [r.name, ...r.values.map((v) => (v > 0 ? v : '')), r.total, r.totalChars];
       lines.push(cells.map(csvEscape).join(','));
     });
     if (m.rows.length > 0) {
-      const totalCells = [m.totalRowLabel, ...m.colTotals.map((v) => (v > 0 ? v : '')), m.grandTotal];
+      const totalCells = [m.totalRowLabel, ...m.colTotals.map((v) => (v > 0 ? v : '')), m.grandTotal, m.grandChars];
       lines.push(totalCells.map(csvEscape).join(','));
     }
     return '\uFEFF' + lines.join('\r\n');
@@ -1651,9 +1662,10 @@ window.ReciteStore = (() => {
 
     const now = new Date();
     const stamp = `${getLocalDateStr(now)} ${formatTimeHHMM(now)}`;
-    const headers = ['經典名稱', ...m.columns, m.totalColLabel];
-    const rows = m.rows.map((r) => [r.name, ...r.values.map((v) => (v > 0 ? v : '')), r.total]);
-    const totalRow = [m.totalRowLabel, ...m.colTotals.map((v) => (v > 0 ? v : '')), m.grandTotal];
+    const headers = ['經典名稱', ...m.columns, m.totalColLabel, m.charsColLabel];
+    const rows = m.rows.map((r) => [r.name, ...r.values.map((v) => (v > 0 ? v : '')), r.total, r.totalChars]);
+    const totalRow = [m.totalRowLabel, ...m.colTotals.map((v) => (v > 0 ? v : '')), m.grandTotal, m.grandChars];
+    const tabColor = m.mode === 'year' ? '#4F7A5C' : '#A94432';
 
     try {
       const res = await fetch(url, {
@@ -1666,7 +1678,10 @@ window.ReciteStore = (() => {
           title: `${m.title}（更新於 ${stamp}）`,
           headers,
           rows,
-          total_row: totalRow
+          total_row: totalRow,
+          summary_cols: 2,
+          col_width: m.mode === 'year' ? 64 : 32,
+          tab_color: tabColor
         })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1675,7 +1690,7 @@ window.ReciteStore = (() => {
         return { ok: false, auth_error: Boolean(json && json.auth_error), error: (json && json.error) || '產生 Google Sheet 工作表失敗' };
       }
       if (!json.sheet_name) {
-        return { ok: false, error: 'GAS 尚未更新至最新版（v2.8），請先更新部署 Code.gs 後再試' };
+        return { ok: false, error: 'GAS 尚未更新至最新版（v2.9），請先更新部署 Code.gs 後再試' };
       }
       return {
         ok: true,

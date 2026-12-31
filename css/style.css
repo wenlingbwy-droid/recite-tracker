@@ -2917,10 +2917,44 @@ button {
 
 .stats-matrix-table th,
 .stats-matrix-table td {
-  padding: 8px 9px;
+  padding: 7px 6px;
   text-align: center;
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
+}
+
+.stats-matrix-table .period-col {
+  min-width: 32px;
+  width: 32px;
+  padding-left: 3px;
+  padding-right: 3px;
+}
+
+.stats-matrix-table.is-year .period-col {
+  min-width: 64px;
+  width: 64px;
+}
+
+.stats-matrix-table .chars-col {
+  background: color-mix(in srgb, var(--sage-soft) 55%, var(--surface));
+  color: var(--sage);
+  font-weight: 700;
+  border-right: none;
+  padding-left: 9px;
+  padding-right: 9px;
+}
+
+.stats-matrix-table .total-col {
+  background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface));
+  color: var(--ink);
+  font-weight: 700;
+  padding-left: 9px;
+  padding-right: 9px;
+}
+
+.stats-matrix-table tfoot .chars-col {
+  background: var(--sage-soft);
+  color: var(--sage);
 }
 
 .stats-matrix-table thead th {
@@ -2961,13 +2995,6 @@ button {
 .stats-matrix-table td.zero-val {
   color: var(--ink-muted);
   opacity: 0.45;
-}
-
-.stats-matrix-table .total-col {
-  background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface));
-  color: var(--ink);
-  font-weight: 700;
-  border-right: none;
 }
 
 .stats-matrix-table tfoot th,

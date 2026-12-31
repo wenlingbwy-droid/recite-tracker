@@ -1,8 +1,9 @@
 /**
- * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.8）
+ * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.9）
  *
  * 版本歷程與功能說明：
- * - v2.8：新增 `export_stats_sheet` 端點，自動產生各經典每日／每月誦讀遍數統計工作表（含凍結列欄與美化排版，禁止覆蓋核心工作表）。
+ * - v2.9：統計工作表自動移至試算表最後方並設定工作表標籤顏色、月統計日期欄寬 32px／年統計月份欄寬 64px、支援右側「合計遍數＋總字數」雙摘要欄與表格底色美化。
+ * - v2.8：新增 `export_stats_sheet` 端點，自動產生各經典每日／每月誦讀遍數統計工作表（禁止覆蓋核心工作表）。
  * - v2.7：新增善行日誌存取密碼 `GOOD_DEEDS_API_TOKEN` 存於 ScriptProperties，由後端 POST 代轉驗證。
  * - v2.6：重新上傳音檔或重新 TTS 產檔成功後，自動將不再使用的舊音檔安全移至 Google Drive 垃圾桶。
  * - v2.5（資安強化）：
@@ -309,7 +310,7 @@ function handlePull_() {
 
   return jsonResponse_({
     ok: true,
-    version: '2.8',
+    version: '2.9',
     schedules,
     logs: logs.slice(-2000),
     books,
@@ -433,7 +434,7 @@ function doPost(e) {
       upsertByKey_(logSheet, LOG_HEADERS, 'id', payload.logs);
     }
 
-    return jsonResponse_({ ok: true, version: '2.8', syncedAt: new Date().toISOString() });
+    return jsonResponse_({ ok: true, version: '2.9', syncedAt: new Date().toISOString() });
   } catch (err) {
     return jsonResponse_({ ok: false, error: err.message });
   } finally {
@@ -734,7 +735,7 @@ function handleGenerateTts_(payload) {
 }
 
 /**
- * 在試算表自動產生或更新「各經典每日／每月誦讀遍數統計」報表工作表
+ * 在試算表最後方自動產生或更新「各經典每日／每月誦讀遍數與總字數統計」報表工作表（含分頁標籤顏色與 32px 日期／月份欄寬）
  */
 function handleExportStatsSheet_(payload) {
   const rawName = String(payload.sheet_name || '').trim();
@@ -747,6 +748,11 @@ function handleExportStatsSheet_(payload) {
   const headers = Array.isArray(payload.headers) ? payload.headers : [];
   const dataRows = Array.isArray(payload.rows) ? payload.rows : [];
   const totalRow = Array.isArray(payload.total_row) ? payload.total_row : [];
+  const summaryCols = Math.max(1, Math.min(2, Number(payload.summary_cols || 2)));
+  const tabColorRaw = String(payload.tab_color || '').trim();
+  const tabColor = /^#[0-9A-Fa-f]{6}$/.test(tabColorRaw) ? tabColorRaw : '#A94432';
+  const periodColWidth = Math.max(24, Math.min(80, Number(payload.col_width || 32)));
+
   if (headers.length < 2) {
     return jsonResponse_({ ok: false, error: '報表欄位資料不完整' });
   }
@@ -756,10 +762,20 @@ function handleExportStatsSheet_(payload) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(safeName);
   if (!sheet) {
-    sheet = ss.insertSheet(safeName);
+    // 直接建立在所有工作表的最後方
+    sheet = ss.insertSheet(safeName, ss.getNumSheets());
   } else {
     sheet.clear();
   }
+
+  // 確保工作表一定排在最後一個分頁位置，並套用工作表分頁顏色
+  try {
+    ss.setActiveSheet(sheet);
+    ss.moveActiveSheet(ss.getNumSheets());
+  } catch (_) {}
+  try {
+    sheet.setTabColor(tabColor);
+  } catch (_) {}
 
   function normalizeRow_(arr) {
     const out = [];
@@ -787,24 +803,49 @@ function handleExportStatsSheet_(payload) {
 
   sheet.getRange(1, 1, allRows.length, colCount).setValues(allRows);
 
-  // 基礎版面美化（若在模擬測試環境中無格式化方法則安全略過）
+  // 版面色彩美化、凍結與固定欄寬（月統計日期與年統計月份皆為 32px）
   try {
     sheet.setFrozenRows(2);
     sheet.setFrozenColumns(1);
-    sheet.getRange(1, 1, 1, colCount).setFontWeight('bold').setFontSize(11).setBackground('#EFE7DA');
-    sheet.getRange(2, 1, 1, colCount).setFontWeight('bold').setBackground('#F5EFE4').setHorizontalAlignment('center');
+    sheet.getRange(1, 1, 1, colCount).setFontWeight('bold').setFontSize(11).setBackground('#E8DDD0').setFontColor('#2B241E');
+    sheet.getRange(2, 1, 1, colCount).setFontWeight('bold').setBackground('#F5EFE4').setFontColor('#2B241E').setHorizontalAlignment('center');
     sheet.getRange(2, 1, 1, 1).setHorizontalAlignment('left');
+
     if (allRows.length > 2) {
       sheet.getRange(3, 2, allRows.length - 2, colCount - 1).setHorizontalAlignment('center');
+      // 交錯列淺色條紋提升橫向閱讀辨識度
+      for (let r = 0; r < dataRows.length; r++) {
+        if (r % 2 === 1) {
+          sheet.getRange(3 + r, 1, 1, colCount).setBackground('#FAF7F2');
+        }
+      }
+      // 右側摘要欄（合計遍數＋總字數）套用淡金底色與千分位數字格式
+      const summaryStartCol = Math.max(2, colCount - summaryCols + 1);
+      sheet.getRange(3, summaryStartCol, allRows.length - 2, summaryCols)
+        .setBackground('#FBF4E6')
+        .setFontWeight('bold')
+        .setNumberFormat('#,##0');
     }
+
     if (totalRow.length > 0) {
-      sheet.getRange(allRows.length, 1, 1, colCount).setFontWeight('bold').setBackground('#FAF6EF');
+      sheet.getRange(allRows.length, 1, 1, colCount)
+        .setFontWeight('bold')
+        .setBackground('#F3E4DF')
+        .setFontColor('#7A2E20');
+      const summaryStartCol = Math.max(2, colCount - summaryCols + 1);
+      sheet.getRange(allRows.length, summaryStartCol, 1, summaryCols).setNumberFormat('#,##0');
     }
-    sheet.setColumnWidth(1, 180);
-    for (let c = 2; c < colCount; c++) {
-      sheet.setColumnWidth(c, colCount > 15 ? 46 : 64);
+
+    sheet.getRange(2, 1, allRows.length - 1, colCount).setBorder(true, true, true, true, true, true, '#D9CFC1', SpreadsheetApp.BorderStyle.SOLID);
+
+    const periodEndCol = Math.max(1, colCount - summaryCols);
+    sheet.setColumnWidth(1, 170);
+    for (let c = 2; c <= periodEndCol; c++) {
+      sheet.setColumnWidth(c, periodColWidth);
     }
-    sheet.setColumnWidth(colCount, 76);
+    for (let c = periodEndCol + 1; c <= colCount; c++) {
+      sheet.setColumnWidth(c, 84);
+    }
   } catch (_) {}
 
   let sheetUrl = '';
@@ -816,6 +857,7 @@ function handleExportStatsSheet_(payload) {
     ok: true,
     sheet_name: safeName,
     sheet_url: sheetUrl,
+    tab_color: tabColor,
     row_count: dataRows.length
   });
 }

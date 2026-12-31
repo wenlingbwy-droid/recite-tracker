@@ -10,7 +10,7 @@
   const DataXXBJ = window.ReciteDataXXBJ;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v3.0';
+  const APP_VERSION = 'v3.0.1';
 
   const ICON_PLAY_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
   const ICON_PAUSE_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -1282,33 +1282,35 @@
     }
 
     const headCols = matrix.columns
-      .map((col) => `<th>${Mask.escapeHtml(col)}</th>`)
+      .map((col) => `<th class="period-col">${Mask.escapeHtml(col)}</th>`)
       .join('');
     const bodyRows = matrix.rows
       .map((r) => {
         const valCells = r.values
-          .map((v) => (v > 0 ? `<td class="has-val">${v}</td>` : '<td class="zero-val">·</td>'))
+          .map((v) => (v > 0 ? `<td class="period-col has-val">${v}</td>` : '<td class="period-col zero-val">·</td>'))
           .join('');
         return `
           <tr>
             <th class="sticky-col" title="${Mask.escapeHtml(r.name)}">${Mask.escapeHtml(r.name)}</th>
             ${valCells}
             <td class="total-col">${r.total.toLocaleString()}</td>
+            <td class="chars-col">${r.totalChars.toLocaleString()}</td>
           </tr>
         `;
       })
       .join('');
     const totalCells = matrix.colTotals
-      .map((v) => (v > 0 ? `<td>${v}</td>` : '<td class="zero-val">·</td>'))
+      .map((v) => (v > 0 ? `<td class="period-col">${v}</td>` : '<td class="period-col zero-val">·</td>'))
       .join('');
 
     wrapEl.innerHTML = `
-      <table class="stats-matrix-table">
+      <table class="stats-matrix-table ${matrix.mode === 'year' ? 'is-year' : 'is-month'}">
         <thead>
           <tr>
             <th class="sticky-col">經典名稱</th>
             ${headCols}
             <th class="total-col">${Mask.escapeHtml(matrix.totalColLabel)}</th>
+            <th class="chars-col">${Mask.escapeHtml(matrix.charsColLabel)}</th>
           </tr>
         </thead>
         <tbody>
@@ -1319,6 +1321,7 @@
             <th class="sticky-col">${Mask.escapeHtml(matrix.totalRowLabel)}</th>
             ${totalCells}
             <td class="total-col">${matrix.grandTotal.toLocaleString()}</td>
+            <td class="chars-col">${matrix.grandChars.toLocaleString()}</td>
           </tr>
         </tfoot>
       </table>
