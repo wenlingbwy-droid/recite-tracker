@@ -2860,6 +2860,133 @@ button {
   font-weight: 700;
 }
 
+/* ==================== 背書統計：經典誦讀遍數交叉表（Sheet 報表） ==================== */
+.stats-matrix-card {
+  margin-top: 4px;
+}
+
+.stats-matrix-header {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.stats-sheet-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--sage-soft);
+  color: var(--sage);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.stats-sheet-link {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--sage);
+  color: #FFFDF8;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.stats-matrix-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg);
+  -webkit-overflow-scrolling: touch;
+}
+
+.stats-matrix-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stats-matrix-table th,
+.stats-matrix-table td {
+  padding: 8px 9px;
+  text-align: center;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.stats-matrix-table thead th {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-weight: 700;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.stats-matrix-table .sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  text-align: left;
+  min-width: 132px;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 2px 0 6px rgba(43, 36, 30, 0.06);
+}
+
+.stats-matrix-table thead .sticky-col {
+  z-index: 4;
+  background: var(--bg-subtle);
+}
+
+.stats-matrix-table tbody td.has-val {
+  background: color-mix(in srgb, var(--accent-soft) 72%, var(--surface));
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.stats-matrix-table td.zero-val {
+  color: var(--ink-muted);
+  opacity: 0.45;
+}
+
+.stats-matrix-table .total-col {
+  background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface));
+  color: var(--ink);
+  font-weight: 700;
+  border-right: none;
+}
+
+.stats-matrix-table tfoot th,
+.stats-matrix-table tfoot td {
+  background: var(--bg-subtle);
+  color: var(--ink);
+  font-weight: 700;
+  border-bottom: none;
+}
+
+.stats-matrix-table tfoot .sticky-col {
+  background: var(--bg-subtle);
+}
+
+.stats-matrix-table tfoot .total-col {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .toast.toast-error {
   background: #8f2d1d;
   color: #fff;

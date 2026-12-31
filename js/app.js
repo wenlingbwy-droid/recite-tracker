@@ -10,7 +10,7 @@
   const DataXXBJ = window.ReciteDataXXBJ;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v2.9';
+  const APP_VERSION = 'v3.0';
 
   const ICON_PLAY_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
   const ICON_PAUSE_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -1255,6 +1255,74 @@
         })
         .join('');
     }
+
+    renderStatsMatrixTable();
+  }
+
+  function renderStatsMatrixTable() {
+    const matrix = Store.getPeriodMatrix(statsMode, calYear, calMonth);
+    const titleEl = $('stats-matrix-title');
+    const wrapEl = $('stats-matrix-wrap');
+    const resultEl = $('stats-sheet-result');
+    const btnSheet = $('btn-generate-stats-sheet');
+    const btnCsv = $('btn-export-stats-csv');
+
+    if (titleEl) titleEl.textContent = matrix.title;
+    if (resultEl) {
+      resultEl.classList.add('hidden');
+      resultEl.innerHTML = '';
+    }
+    if (btnSheet) btnSheet.disabled = matrix.rows.length === 0;
+    if (btnCsv) btnCsv.disabled = matrix.rows.length === 0;
+    if (!wrapEl) return;
+
+    if (matrix.rows.length === 0) {
+      wrapEl.innerHTML = `<div class="empty-state">${matrix.mode === 'year' ? '該年度' : '該月份'}尚無可彙整的經典背誦紀錄</div>`;
+      return;
+    }
+
+    const headCols = matrix.columns
+      .map((col) => `<th>${Mask.escapeHtml(col)}</th>`)
+      .join('');
+    const bodyRows = matrix.rows
+      .map((r) => {
+        const valCells = r.values
+          .map((v) => (v > 0 ? `<td class="has-val">${v}</td>` : '<td class="zero-val">·</td>'))
+          .join('');
+        return `
+          <tr>
+            <th class="sticky-col" title="${Mask.escapeHtml(r.name)}">${Mask.escapeHtml(r.name)}</th>
+            ${valCells}
+            <td class="total-col">${r.total.toLocaleString()}</td>
+          </tr>
+        `;
+      })
+      .join('');
+    const totalCells = matrix.colTotals
+      .map((v) => (v > 0 ? `<td>${v}</td>` : '<td class="zero-val">·</td>'))
+      .join('');
+
+    wrapEl.innerHTML = `
+      <table class="stats-matrix-table">
+        <thead>
+          <tr>
+            <th class="sticky-col">經典名稱</th>
+            ${headCols}
+            <th class="total-col">${Mask.escapeHtml(matrix.totalColLabel)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${bodyRows}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th class="sticky-col">${Mask.escapeHtml(matrix.totalRowLabel)}</th>
+            ${totalCells}
+            <td class="total-col">${matrix.grandTotal.toLocaleString()}</td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
   }
 
   // ==================== Render TAB: 常用隨誦 ====================
@@ -2064,6 +2132,46 @@
         detail.textContent = `${dateStr}：共背誦 ${info.reps} 遍（約 ${info.chars.toLocaleString()} 字），涵蓋 ${info.logs.length} 部書目`;
       }
       detail.classList.remove('hidden');
+    });
+
+    // 產生 Google Sheet 統計工作表 & 下載統計矩陣 CSV
+    $('btn-generate-stats-sheet').addEventListener('click', async () => {
+      const btn = $('btn-generate-stats-sheet');
+      const resultEl = $('stats-sheet-result');
+      btn.disabled = true;
+      const origText = btn.textContent;
+      btn.textContent = '產生中…';
+      try {
+        const res = await Store.generateStatsSheetInCloud(statsMode, calYear, calMonth);
+        if (res.ok) {
+          showToast(`已產生 Google Sheet 工作表「${res.sheetName}」✓`);
+          if (resultEl) {
+            const safeName = Mask.escapeHtml(res.sheetName);
+            const hasSafeUrl = /^https:\/\/docs\.google\.com\/spreadsheets\//i.test(res.sheetUrl || '');
+            resultEl.innerHTML = `
+              <span>✓ 已在 Google 試算表更新工作表「<strong>${safeName}</strong>」（共 ${res.rowCount} 部經典）</span>
+              ${hasSafeUrl ? `<a class="stats-sheet-link" href="${Mask.escapeHtml(res.sheetUrl)}" target="_blank" rel="noopener noreferrer">開啟試算表 ↗</a>` : ''}
+            `;
+            resultEl.classList.remove('hidden');
+          }
+        } else {
+          showToast(`產生失敗：${res.error}`, { isError: true });
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    });
+
+    $('btn-export-stats-csv').addEventListener('click', () => {
+      const m = Store.getPeriodMatrix(statsMode, calYear, calMonth);
+      if (m.rows.length === 0) {
+        showToast('此區間尚無可匯出的背誦紀錄');
+        return;
+      }
+      const csv = Store.exportPeriodMatrixCSV(statsMode, calYear, calMonth);
+      downloadFile(`${m.sheetName}.csv`, csv, 'text/csv;charset=utf-8');
+      showToast(`已下載「${m.sheetName}.csv」✓`);
     });
 
     // Tab 5: Books status toggle & jump to chant

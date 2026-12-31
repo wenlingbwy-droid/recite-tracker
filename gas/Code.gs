@@ -1,16 +1,17 @@
 /**
- * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.6 資安強化＋自動清理舊音檔版）
+ * 福智恆星經典背誦會考打卡工具 — Google Apps Script 雲端同步 API（v2.8）
  *
- * 資安強化內容（v2.5）：
- * 1. 機密資訊改存伺服器端 ScriptProperties（不寫入試算表、絕不回傳明文給前端）：
- *    - GEMINI_API_KEY、AUDIO_DRIVE_FOLDER、GOOD_DEEDS_GAS_ID、API_TOKEN
- *    - 首次執行會自動把舊版 Settings 工作表內的敏感欄位安全搬移至 ScriptProperties 並從工作表清除。
- *    - 前端僅收到布林狀態（hasGeminiApiKey、hasAudioDriveFolder、hasGoodDeedsGasId、hasApiToken）。
- * 2. 新增「存取通行碼（API_TOKEN）」驗證（可選用，設定後所有請求必須透過 POST Body 帶入正確通行碼）。
- * 3. get_audio 強制白名單驗證：僅允許讀取存在於 Schedules.audio_file_id 欄位的音檔，杜絕任意讀檔（IDOR）。
- * 4. 移除 Drive 檔案 ANYONE_WITH_LINK 公開分享：所有錄音與 TTS 音檔維持 100% 私人存取。
- * 5. 善行日誌打卡改由 GAS 後端代轉（action: 'good_deeds_checkin'），前端完全不需持有善行 GAS ID。
- * 6. 寫入試算表文字欄強制純文字格式，防範試算表公式注入（Formula Injection）。
+ * 版本歷程與功能說明：
+ * - v2.8：新增 `export_stats_sheet` 端點，自動產生各經典每日／每月誦讀遍數統計工作表（含凍結列欄與美化排版，禁止覆蓋核心工作表）。
+ * - v2.7：新增善行日誌存取密碼 `GOOD_DEEDS_API_TOKEN` 存於 ScriptProperties，由後端 POST 代轉驗證。
+ * - v2.6：重新上傳音檔或重新 TTS 產檔成功後，自動將不再使用的舊音檔安全移至 Google Drive 垃圾桶。
+ * - v2.5（資安強化）：
+ *   1. 機密資訊改存伺服器端 ScriptProperties（不寫入試算表、絕不回傳明文給前端）：
+ *      - GEMINI_API_KEY、AUDIO_DRIVE_FOLDER、GOOD_DEEDS_GAS_ID、GOOD_DEEDS_API_TOKEN、API_TOKEN
+ *      - 首次執行自動搬移舊版 Settings 敏感欄位至 ScriptProperties 並從工作表清除；前端僅收布林狀態。
+ *   2. 新增「存取通行碼（API_TOKEN）」驗證（設定後所有請求皆須透過 POST Body 帶入通行碼）。
+ *   3. `get_audio` 強制白名單驗證（僅允許讀取 `Schedules.audio_file_id` 已登記之音訊檔），杜絕任意讀檔（IDOR）。
+ *   4. 移除 Drive 公開分享（ANYONE_WITH_LINK），所有音檔維持 100% 私人存取；寫入試算表防範公式注入。
  *
  * 更新步驟（網址不變）：
  * 1. 開啟原本的 Google 試算表 →「擴充功能」→「Apps Script」。
@@ -308,7 +309,7 @@ function handlePull_() {
 
   return jsonResponse_({
     ok: true,
-    version: '2.7',
+    version: '2.8',
     schedules,
     logs: logs.slice(-2000),
     books,
@@ -393,6 +394,9 @@ function doPost(e) {
     if (payload.action === 'generate_tts') {
       return handleGenerateTts_(payload);
     }
+    if (payload.action === 'export_stats_sheet') {
+      return handleExportStatsSheet_(payload);
+    }
 
     const schedSheet = getOrInitSheet_(SHEET_SCHEDULES, SCHEDULE_HEADERS);
     const logSheet = getOrInitSheet_(SHEET_LOGS, LOG_HEADERS);
@@ -429,7 +433,7 @@ function doPost(e) {
       upsertByKey_(logSheet, LOG_HEADERS, 'id', payload.logs);
     }
 
-    return jsonResponse_({ ok: true, version: '2.6', syncedAt: new Date().toISOString() });
+    return jsonResponse_({ ok: true, version: '2.8', syncedAt: new Date().toISOString() });
   } catch (err) {
     return jsonResponse_({ ok: false, error: err.message });
   } finally {
@@ -726,6 +730,93 @@ function handleGenerateTts_(payload) {
     base64: Utilities.base64Encode(finalBytes),
     model: usedModel,
     replaced_file_id: replacedFileId
+  });
+}
+
+/**
+ * 在試算表自動產生或更新「各經典每日／每月誦讀遍數統計」報表工作表
+ */
+function handleExportStatsSheet_(payload) {
+  const rawName = String(payload.sheet_name || '').trim();
+  const safeName = rawName.replace(/[\\/?*[\]:]/g, '_').slice(0, 50) || '背誦統計表';
+  const reserved = [SHEET_SCHEDULES, SHEET_LOGS, SHEET_BOOKS, SHEET_SETTINGS];
+  if (reserved.indexOf(safeName) !== -1) {
+    return jsonResponse_({ ok: false, error: '報表工作表名稱不可與系統核心工作表重複' });
+  }
+
+  const headers = Array.isArray(payload.headers) ? payload.headers : [];
+  const dataRows = Array.isArray(payload.rows) ? payload.rows : [];
+  const totalRow = Array.isArray(payload.total_row) ? payload.total_row : [];
+  if (headers.length < 2) {
+    return jsonResponse_({ ok: false, error: '報表欄位資料不完整' });
+  }
+
+  const title = sanitizeCellValue_(String(payload.title || safeName));
+  const colCount = headers.length;
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(safeName);
+  if (!sheet) {
+    sheet = ss.insertSheet(safeName);
+  } else {
+    sheet.clear();
+  }
+
+  function normalizeRow_(arr) {
+    const out = [];
+    for (let i = 0; i < colCount; i++) {
+      const v = i < arr.length ? arr[i] : '';
+      if (v === '' || v === null || v === undefined) {
+        out.push('');
+      } else if (typeof v === 'number') {
+        out.push(v);
+      } else {
+        out.push(sanitizeCellValue_(String(v)));
+      }
+    }
+    return out;
+  }
+
+  const titleRow = [title];
+  for (let i = 1; i < colCount; i++) titleRow.push('');
+
+  const allRows = [titleRow, normalizeRow_(headers)];
+  dataRows.forEach((r) => allRows.push(normalizeRow_(Array.isArray(r) ? r : [])));
+  if (totalRow.length > 0) {
+    allRows.push(normalizeRow_(totalRow));
+  }
+
+  sheet.getRange(1, 1, allRows.length, colCount).setValues(allRows);
+
+  // 基礎版面美化（若在模擬測試環境中無格式化方法則安全略過）
+  try {
+    sheet.setFrozenRows(2);
+    sheet.setFrozenColumns(1);
+    sheet.getRange(1, 1, 1, colCount).setFontWeight('bold').setFontSize(11).setBackground('#EFE7DA');
+    sheet.getRange(2, 1, 1, colCount).setFontWeight('bold').setBackground('#F5EFE4').setHorizontalAlignment('center');
+    sheet.getRange(2, 1, 1, 1).setHorizontalAlignment('left');
+    if (allRows.length > 2) {
+      sheet.getRange(3, 2, allRows.length - 2, colCount - 1).setHorizontalAlignment('center');
+    }
+    if (totalRow.length > 0) {
+      sheet.getRange(allRows.length, 1, 1, colCount).setFontWeight('bold').setBackground('#FAF6EF');
+    }
+    sheet.setColumnWidth(1, 180);
+    for (let c = 2; c < colCount; c++) {
+      sheet.setColumnWidth(c, colCount > 15 ? 46 : 64);
+    }
+    sheet.setColumnWidth(colCount, 76);
+  } catch (_) {}
+
+  let sheetUrl = '';
+  try {
+    sheetUrl = `${ss.getUrl()}#gid=${sheet.getSheetId()}`;
+  } catch (_) {}
+
+  return jsonResponse_({
+    ok: true,
+    sheet_name: safeName,
+    sheet_url: sheetUrl,
+    row_count: dataRows.length
   });
 }
 

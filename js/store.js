@@ -1556,6 +1556,138 @@ window.ReciteStore = (() => {
     return '\uFEFF' + [header.join(','), ...rows].join('\r\n');
   }
 
+  /**
+   * 產生「列＝有紀錄的經典、欄＝日期或月份」的交叉統計矩陣（供頁面預覽、CSV 下載與 Google Sheet 產生）
+   */
+  function getPeriodMatrix(mode, year, monthIndex) {
+    const isYear = mode === 'year';
+    const colCount = isYear ? 12 : new Date(year, monthIndex + 1, 0).getDate();
+    const prefix = isYear
+      ? `${year}-`
+      : `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
+
+    const columns = Array.from({ length: colCount }, (_, i) => (isYear ? `${i + 1}月` : `${i + 1}日`));
+    const rowMap = new Map(); // classicName -> { name, values: number[], total }
+    const colTotals = Array(colCount).fill(0);
+    let grandTotal = 0;
+
+    (state.logs || []).forEach((log) => {
+      const dateStr = log.date || String(log.timestamp || '').slice(0, 10);
+      if (!dateStr || !dateStr.startsWith(prefix)) return;
+      const reps = Number(log.delta || 0);
+      if (reps <= 0) return;
+
+      const colIdx = isYear
+        ? Number(dateStr.slice(5, 7)) - 1
+        : Number(dateStr.slice(8, 10)) - 1;
+      if (colIdx < 0 || colIdx >= colCount) return;
+
+      // 依各部經典獨立成列（含常用隨誦個別經典名稱）
+      const bookMeta = resolveBookMeta(log.schedule_id);
+      const classicName = String(log.label || bookMeta.label || log.schedule_id || '其他經典').trim();
+
+      let entry = rowMap.get(classicName);
+      if (!entry) {
+        entry = { name: classicName, values: Array(colCount).fill(0), total: 0 };
+        rowMap.set(classicName, entry);
+      }
+      entry.values[colIdx] += reps;
+      entry.total += reps;
+      colTotals[colIdx] += reps;
+      grandTotal += reps;
+    });
+
+    const rows = Array.from(rowMap.values())
+      .filter((r) => r.total > 0)
+      .sort((a, b) => b.total - a.total);
+
+    const mmPad = String(monthIndex + 1).padStart(2, '0');
+    const sheetName = isYear ? `統計_${year}年` : `統計_${year}年${mmPad}月`;
+    const title = isYear
+      ? `${year}年 各經典每月誦讀遍數統計`
+      : `${year}年${monthIndex + 1}月 各經典每日誦讀遍數統計`;
+    const totalColLabel = isYear ? '本年合計' : '本月合計';
+    const totalRowLabel = isYear ? '每月合計' : '每日合計';
+
+    return {
+      mode: isYear ? 'year' : 'month',
+      year,
+      month: monthIndex + 1,
+      sheetName,
+      title,
+      columns,
+      totalColLabel,
+      totalRowLabel,
+      rows,
+      colTotals,
+      grandTotal
+    };
+  }
+
+  function exportPeriodMatrixCSV(mode, year, monthIndex) {
+    const m = getPeriodMatrix(mode, year, monthIndex);
+    const header = ['經典名稱', ...m.columns, m.totalColLabel];
+    const lines = [header.map(csvEscape).join(',')];
+    m.rows.forEach((r) => {
+      const cells = [r.name, ...r.values.map((v) => (v > 0 ? v : '')), r.total];
+      lines.push(cells.map(csvEscape).join(','));
+    });
+    if (m.rows.length > 0) {
+      const totalCells = [m.totalRowLabel, ...m.colTotals.map((v) => (v > 0 ? v : '')), m.grandTotal];
+      lines.push(totalCells.map(csvEscape).join(','));
+    }
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
+  async function generateStatsSheetInCloud(mode, year, monthIndex) {
+    const url = (state.settings.gasUrl || '').trim();
+    if (!url || !isValidGasUrl(url)) {
+      return { ok: false, error: '請先至「系統設定」連結有效的 Google Sheets 同步網址' };
+    }
+    const m = getPeriodMatrix(mode, year, monthIndex);
+    if (m.rows.length === 0) {
+      return { ok: false, error: `${m.mode === 'year' ? '該年度' : '該月份'}尚無任何背誦紀錄，無法產生表格` };
+    }
+
+    const now = new Date();
+    const stamp = `${getLocalDateStr(now)} ${formatTimeHHMM(now)}`;
+    const headers = ['經典名稱', ...m.columns, m.totalColLabel];
+    const rows = m.rows.map((r) => [r.name, ...r.values.map((v) => (v > 0 ? v : '')), r.total]);
+    const totalRow = [m.totalRowLabel, ...m.colTotals.map((v) => (v > 0 ? v : '')), m.grandTotal];
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'export_stats_sheet',
+          token: (state.settings.apiToken || '').trim(),
+          sheet_name: m.sheetName,
+          title: `${m.title}（更新於 ${stamp}）`,
+          headers,
+          rows,
+          total_row: totalRow
+        })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (!json || json.ok === false) {
+        return { ok: false, auth_error: Boolean(json && json.auth_error), error: (json && json.error) || '產生 Google Sheet 工作表失敗' };
+      }
+      if (!json.sheet_name) {
+        return { ok: false, error: 'GAS 尚未更新至最新版（v2.8），請先更新部署 Code.gs 後再試' };
+      }
+      return {
+        ok: true,
+        sheetName: json.sheet_name,
+        sheetUrl: json.sheet_url || '',
+        rowCount: json.row_count || m.rows.length
+      };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  }
+
   function exportLogsCSV() {
     const header = ['id', 'timestamp', 'schedule_id', 'delta', 'mode', 'note', 'chars', 'label'];
     const rows = getLogs().map((l) =>
@@ -1600,6 +1732,9 @@ window.ReciteStore = (() => {
     getLastRecitedLabel,
     getDailyStatsMap,
     getPeriodStats,
+    getPeriodMatrix,
+    exportPeriodMatrixCSV,
+    generateStatsSheetInCloud,
     getStreak,
     getOverallStats,
     exportJSON,
