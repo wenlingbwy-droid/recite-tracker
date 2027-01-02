@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=3.0.2" />
+  <link rel="stylesheet" href="./css/style.css?v=3.0.3" />
 </head>
 <body>
   <div class="app-shell">
@@ -155,7 +155,8 @@
                   <button class="mask-btn" data-mask="first" type="button">首字提示</button>
                   <button class="mask-btn" data-mask="blind" type="button">全盲背</button>
                 </div>
-                <div class="font-controls" aria-label="字體大小">
+                <div class="font-controls" aria-label="字體大小與複製">
+                  <button class="mini-btn" id="btn-copy-scripture" type="button" title="複製目前顯示的經文內容">複製</button>
                   <button class="mini-btn" id="btn-font-dec" type="button" title="縮小字體">A-</button>
                   <button class="mini-btn" id="btn-font-inc" type="button" title="放大字體">A+</button>
                 </div>
@@ -245,7 +246,8 @@
                     <button class="mask-btn" data-mask="first" type="button">首字提示</button>
                     <button class="mask-btn" data-mask="blind" type="button">全盲背</button>
                   </div>
-                  <div class="font-controls" aria-label="字體大小">
+                  <div class="font-controls" aria-label="字體大小與複製">
+                    <button class="mini-btn" id="btn-copy-chant" type="button" title="複製本篇經文全文">複製</button>
                     <button class="mini-btn" id="btn-chant-font-dec" type="button" title="縮小字體">A-</button>
                     <button class="mini-btn" id="btn-chant-font-inc" type="button" title="放大字體">A+</button>
                   </div>
@@ -783,7 +785,7 @@
               <div class="card">
                 <div class="card-header">
                   <h2 class="card-title">系統資訊</h2>
-                  <span class="badge badge-accent" id="setting-version-badge">v3.0.2</span>
+                  <span class="badge badge-accent" id="setting-version-badge">v3.0.3</span>
                 </div>
                 <p class="helper-text">若手機主畫面 App 尚未自動更新到最新版本，可點下方按鈕清除離線快取並重新載入（<strong>不會清除您的打卡紀錄與設定</strong>）。</p>
                 <button class="btn btn-outline btn-sm" id="btn-refresh-cache" type="button">清除快取並重新載入最新版</button>
@@ -853,13 +855,13 @@
   <!-- Toast 訊息提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="./js/data.js?v=3.0.2"></script>
-  <script src="./js/data_rxl.js?v=3.0.2"></script>
-  <script src="./js/data_xxbj.js?v=3.0.2"></script>
-  <script src="./js/data_chants.js?v=3.0.2"></script>
-  <script src="./js/mask.js?v=3.0.2"></script>
-  <script src="./js/store.js?v=3.0.2"></script>
-  <script src="./js/audio.js?v=3.0.2"></script>
-  <script src="./js/app.js?v=3.0.2"></script>
+  <script src="./js/data.js?v=3.0.3"></script>
+  <script src="./js/data_rxl.js?v=3.0.3"></script>
+  <script src="./js/data_xxbj.js?v=3.0.3"></script>
+  <script src="./js/data_chants.js?v=3.0.3"></script>
+  <script src="./js/mask.js?v=3.0.3"></script>
+  <script src="./js/store.js?v=3.0.3"></script>
+  <script src="./js/audio.js?v=3.0.3"></script>
+  <script src="./js/app.js?v=3.0.3"></script>
 </body>
 </html>

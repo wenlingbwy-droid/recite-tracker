@@ -10,7 +10,7 @@
   const DataXXBJ = window.ReciteDataXXBJ;
   const AudioCtrl = window.ReciteAudio;
 
-  const APP_VERSION = 'v3.0.2';
+  const APP_VERSION = 'v3.0.3';
 
   const ICON_PLAY_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
   const ICON_PAUSE_SVG = '<svg class="play-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -707,32 +707,61 @@
     return `${m}:${r}`;
   }
 
-  function getPlainTextForSchedule(scheduleId) {
+  function getPlainTextForSchedule(scheduleId, scope = 'day', opts = {}) {
     const sched = Store.getScheduleById(scheduleId);
     if (!sched) return '';
     if (sched.bookId === 'xxbj') {
-      const resolved = resolveXxbjVerses(sched, 'day');
+      const resolved = resolveXxbjVerses(sched, scope);
       return [...(resolved.mainVerses || []), ...(resolved.reviewVerses || [])]
         .map((v) => v.text)
-        .join('\n');
+        .join('\n\n');
     }
     if (sched.bookId === 'rxl') {
-      const resolved = resolveRxlStanzas(sched, 'day');
+      const resolved = resolveRxlStanzas(sched, scope);
       return (resolved.stanzas || []).map((st) => st.text).join('\n');
     }
     if (sched.bookId === 'chant') {
       if (Array.isArray(sched.blocks) && sched.blocks.length > 0) {
         return sched.blocks
-          .map((b) => (b.paragraphs || []).join('\n'))
-          .join('\n');
+          .map((b) => {
+            const body = (b.paragraphs || []).join('\n\n');
+            return opts.includeHeadings && b.heading ? `${b.heading}\n${body}` : body;
+          })
+          .filter(Boolean)
+          .join('\n\n');
       }
       return String(sched.content || '').trim();
     }
-    const resolved = resolveProsePassages(sched, 'day');
+    const resolved = resolveProsePassages(sched, scope);
     return (resolved.items || [])
       .map((item) => item.content || '')
       .filter(Boolean)
       .join('\n');
+  }
+
+  async function copyTextToClipboard(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(clean);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = clean;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
   }
 
   function renderAudioCard(containerId, scheduleId) {
@@ -1721,6 +1750,24 @@
       });
     });
 
+    // Copy scripture text (今日背誦)
+    $('btn-copy-scripture').addEventListener('click', async () => {
+      const sid = getCurrentScheduleId();
+      const text = getPlainTextForSchedule(sid, currentScope);
+      if (!text) {
+        showToast('目前沒有可複製的經文內容');
+        return;
+      }
+      triggerHaptic(10);
+      const ok = await copyTextToClipboard(text);
+      if (ok) {
+        const chars = Mask.countChineseChars(text);
+        showToast(`已複製經文（${chars.toLocaleString()} 字）✓`);
+      } else {
+        window.prompt('請手動複製以下經文：', text);
+      }
+    });
+
     // Font size +/-
     $('btn-font-dec').addEventListener('click', () => {
       const cur = Store.getSettings().fontSize || 22;
@@ -1892,6 +1939,22 @@
         currentChantMask = btn.dataset.mask;
         renderChantView();
       });
+    });
+
+    $('btn-copy-chant').addEventListener('click', async () => {
+      const text = getPlainTextForSchedule(currentChantId, 'day', { includeHeadings: true });
+      if (!text) {
+        showToast('目前沒有可複製的經文內容');
+        return;
+      }
+      triggerHaptic(10);
+      const ok = await copyTextToClipboard(text);
+      if (ok) {
+        const chars = Mask.countChineseChars(text);
+        showToast(`已複製經文（${chars.toLocaleString()} 字）✓`);
+      } else {
+        window.prompt('請手動複製以下經文：', text);
+      }
     });
 
     $('btn-chant-font-dec').addEventListener('click', () => $('btn-font-dec').click());
